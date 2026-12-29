@@ -29,6 +29,7 @@ This repository: <https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER>
   one-part-at-a-time run.
 - **Modes for every job** — Balanced (default), More (harvest everything decent) and Bangers / Max 70+ (only clips
   scoring 70 and up), with your own length and score settings on top.
+- **Download rescue with WARP** — routes are tried in turn (direct, app clients, then a Cloudflare WARP tunnel) and the route that worked last time goes first; if YouTube blocks this server, downloads rescue themselves through WARP instead of failing. YouTube's own transcript is used when available instead of re-transcribing long videos.
 - **10 AutoClip-inspired caption styles** — Spotlight Gold, Acid Pop, Pulse Clash, Porcelain Pill, Highlighter,
   Depth Titan, Ink Loop, Cyber Halo, Cover Issue and Cinema 24 — plus the classic styles, blur/zoom/crop/gameplay/
   podcast layouts and hook-text presets.
@@ -46,6 +47,7 @@ This repository: <https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER>
   on it, and what is running; users can link their Discord account to their website account (`/link`) and start
   jobs from Discord (`/addjob`), check `/status` and `/myjobs`, see `/errors`, and get automatic alerts in an
   admin channel when a job errors or the site goes down/up.
+- **Secured backend & malware-checked uploads** — salted scrypt password hashes, hashed sessions, HttpOnly/Secure cookies, strict security headers and request size caps; every upload must prove it is a real video (disguised programs/archives refused by their first bytes, container must match the name, a real video stream required) and is ClamAV-scanned where ClamAV is installed, with harmful files refused and deleted.
 - **Renamed end to end** — the whole app, code and settings now use the Unknown Clipper name and the
   `UNKNOWN_CLIPPER_` environment prefix.
 

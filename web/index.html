@@ -3269,12 +3269,13 @@ document.addEventListener("keydown", e => {      // the suggestion rows are not 
 /* ---------------------------------------------------------------- What's new
    The updates of this release: a card above the Home heading, the Updates page with all of them, and a pop-up shown
    once per release. Plain and formal. */
-const WN_VER = "1.1";                 // the same string as config.RELEASE on the server
+const WN_VER = "1.2";                 // the same string as config.RELEASE on the server
 const WN_TITLE = "Welcome to Unknown Clipper";
 // post: only shown to people who can post from Unknown Clipper yet
 const WN = [
   {ic: "warn", t: "A working AI key is needed", tag: "Important", d: "Without one Unknown Clipper makes no clips and records nothing. It no longer picks moments by sound — add a key on the AI page to start."},
-  {ic: "scissors", t: "A much better clipper", tag: "New", d: "Three passes: moments are scored, each one is cut like an editor on exact sentences, then an independent judge verifies it. The editor's score stays the clip's score, highlights must actually be spoken, and near-duplicates are removed."},
+  {ic: "scissors", t: "A much better clipper", tag: "New", d: "Better clipping logic in three passes: moments are scored, each one is cut like an editor on exact sentences, then an independent judge verifies it. The editor's score stays the clip's score, highlights must actually be spoken, and near-duplicates are removed."},
+  {ic: "crown", t: "Max 70+ bangers only", tag: "New", d: "Want only proven hits? Bangers / Max 70+ keeps just clips scoring 70 and up, with your own score and length settings on top. Balanced harvests everything decent, More takes even more, and every clip shows its score so you can see what was kept and why."},
   {ic: "clock", t: "Auto Schedule", tag: "New", d: "Turn it on and the AI picks the three best times of the day to post, up to 3 times a day. New clips fill the Schedule page for you — move or pause anything there at any time."},
   {ic: "users", t: "Target audience options", tag: "New", d: "In Settings, Auto Schedule, choose who the times are for — US Eastern, Central, Mountain, Pacific, Alaska or Hawaii. Clips then land in your audience's morning, afternoon and evening, not by the server's clock."},
   {ic: "discord", t: "UNKNOWN CLIPPER Discord bot", tag: "New", d: "Link Discord to your website account with /link, check /status for website up or down, users, jobs, AI and disk, start a job with /addjob, see /myjobs and /errors — and get automatic alerts when a job errors or the site goes down or comes back."},
@@ -3282,8 +3283,11 @@ const WN = [
   {ic: "film", t: "10 new caption styles", tag: "New", d: "Spotlight Gold, Acid Pop, Pulse Clash, Porcelain Pill, Highlighter, Depth Titan, Ink Loop, Cyber Halo, Cover Issue and Cinema 24 — plus the classic styles, layouts and hook presets in the Styles tab."},
   {ic: "radio", t: "Clip streams live", tag: "New", d: "Record Twitch, Kick and YouTube streams and clip them while they run or afterwards. Replays work too, from a link or your own video files."},
   {ic: "chat", t: "More languages", tag: "New", d: "Pick the spoken language and the caption language for a video or a streamer — including Hinglish (Roman Urdu/Hindi), Urdu, Hindi, Spanish and more."},
-  {ic: "bolt", t: "Faster on very long videos", tag: "New", d: "Scoring and verification now run in parallel batches instead of one part at a time, so even 20-hour-plus streams finish far faster. Modes for every job: Balanced, More, and Bangers / Max 70+ for only clips scoring 70 and up."},
-  {ic: "shield", t: "Admin panel & Reports", tag: "New", d: "Admins get an overview of sign-ups, videos and AI use, plus Users and Feedback. The Reports tab lists every clip that failed to render, why it failed, and what to try next."},
+  {ic: "bolt", t: "Faster on very long videos", tag: "New", d: "Scoring and verification now run in parallel batches instead of one part at a time, so even 20-hour-plus streams finish far faster."},
+  {ic: "down", t: "WARP download rescue", tag: "New", d: "If YouTube blocks or slows this server down, downloads retry through other routes and a Cloudflare WARP tunnel by themselves instead of failing — WARP can also be switched on per job. Routes that worked last time go first, and YouTube's own transcript is used when it has one, so long videos are not re-transcribed for hours."},
+  {ic: "lock", t: "Secured backend", tag: "New", d: "Passwords are kept only as salted scrypt hashes and login sessions only as hashes — never in plain text. Session cookies are HttpOnly and Secure, pages send strict security headers, requests are size-capped, and the admin panel and AI key settings are admin-only."},
+  {ic: "shield", t: "Malware protection on uploads", tag: "New", d: "Every uploaded video, the admin's included, must prove it really is a video before clipping starts: program and archive disguises are refused by their first bytes, the container inside must match the file name, a real video stream must be found, and the file is virus-scanned with ClamAV on the server. Harmful files are refused and deleted."},
+  {ic: "chart", t: "Admin panel & Reports", tag: "New", d: "Admins get an overview of sign-ups, videos and AI use, plus Users and Feedback. The Reports tab lists every clip that failed to render, why it failed, and what to try next."},
   {ic: "up", t: "One-click updates", tag: "New", d: "Settings, Updates looks for a new version on GitHub every minute. Press Update now, or switch on automatic updates and it installs itself while nothing is recording or being made. Your settings, keys, videos and clips are kept."},
 ];
 const wnList = () => WN.filter(x => !x.post || !postSoon());
