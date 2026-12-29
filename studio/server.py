@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from . import admin as admins, botlink
 from . import campaigns, discover, rising
 from . import account, load, shortcut, updates
-from . import (accounts, ai, alerts, auth, brain, config, creators, ctx, db, jobs, live, media, posting,
+from . import (accounts, ai, alerts, auth, brain, config, creators, ctx, db, ensure_tools, jobs, live, media, posting,
                profiles, render, safe, templates, transcribe, usage)
 
 from . import tools as _tools  # noqa: E402
@@ -121,6 +121,7 @@ def _startup():
     render.install_fonts()
     if _tools.missing():
         print("\n  " + _tools.HELP + "\n", flush=True)
+    ensure_tools.start_background()   # ClamAV 1.5.5 + Cloudflare WARP on Linux servers: downloaded in the background when missing
     if not transcribe.REMOTE and config.env("UNKNOWN_CLIPPER_FETCH_MODEL", "1") != "0":     # the speech model: fetched now, in the background, if it was never downloaded
         from . import fetch_model
         threading.Thread(target=lambda: _quiet(fetch_model.ensure), daemon=True).start()
@@ -1069,7 +1070,7 @@ _BAD_HEADS = (b"MZ", b"\x7fELF", b"PK\x03\x04", b"Rar!", b"7z\xbc\xaf\x27\x1c", 
 def _malware_check(path, ext: str):
     """None if the upload may go ahead, else the reason it was refused. Every upload — the admin's included — must prove it really is the video it claims to be: its
     first bytes are a video's, the container inside matches the name outside, and ffprobe finds real video in
-    it. If a ClamAV scanner is installed on the server, the file goes through that too."""
+    it. Other people's files are also virus-scanned with ClamAV 1.5.5 when clamscan is installed; the admin's own uploads skip that step."""
     try:
         with open(path, "rb") as f:
             head = f.read(16)
@@ -1088,9 +1089,21 @@ def _malware_check(path, ext: str):
         return "That file's insides don't match its name — it isn't the kind of video it claims to be, so it was refused."
     if "video" not in {s.get("codec_type") for s in data.get("streams") or []}:
         return "That file has no video in it, so it was refused."
-    scan = shutil.which("clamdscan") or shutil.which("clamscan")
+    # ClamAV runs only here, only for an upload, and closes straight after: the standalone scanner is used
+    # (no daemon is left running between uploads). The admin account's own uploads skip this step; the
+    # checks above still apply to them.
+    try:
+        _u = auth.get_user(ctx.uid())
+        _admin = bool(_u and _u.is_admin)
+    except Exception:
+        _admin = False
+    scan = None if _admin else shutil.which("clamscan")
     if scan:
         try:
+            _dbs = [Path("/var/lib/clamav/main.cvd"), Path("/var/lib/clamav/main.cld"), Path("/var/lib/clamav/daily.cvd"), Path("/var/lib/clamav/daily.cld")]
+            _have = [p for p in _dbs if p.is_file()]
+            if (not _have or time.time() - max(p.stat().st_mtime for p in _have) > 7 * 86400) and shutil.which("freshclam"):
+                subprocess.run(["freshclam", "--stdout"], capture_output=True, timeout=900)   # refresh signatures at most weekly; a failure still scans with what is there
             r = subprocess.run([scan, "--no-summary", str(path)], capture_output=True, text=True, timeout=1800)
             if r.returncode == 1:
                 return "The virus check found something harmful hiding in that file, so it was refused and deleted."
