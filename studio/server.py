@@ -1067,13 +1067,9 @@ _BAD_HEADS = (b"MZ", b"\x7fELF", b"PK\x03\x04", b"Rar!", b"7z\xbc\xaf\x27\x1c", 
 
 
 def _malware_check(path, ext: str):
-    """None if the upload may go ahead, else the reason it was refused. The admin account skips the check (the
-    server owner's own uploads); everyone else's file must prove it really is the video it claims to be: its
+    """None if the upload may go ahead, else the reason it was refused. Every upload — the admin's included — must prove it really is the video it claims to be: its
     first bytes are a video's, the container inside matches the name outside, and ffprobe finds real video in
     it. If a ClamAV scanner is installed on the server, the file goes through that too."""
-    u = auth.get_user(ctx.uid())
-    if u and u.is_admin:
-        return None
     try:
         with open(path, "rb") as f:
             head = f.read(16)
