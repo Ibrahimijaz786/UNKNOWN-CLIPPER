@@ -1,11 +1,8 @@
 # Preview assets
 
-Drop real GIFs or screenshots here and uncomment the corresponding placeholders in `README.md`.
+These are genuine screenshots captured from the Unknown Clipper interface. Private account details, session data, and API key hints are excluded.
 
-Suggested files:
+- `ai-vault.png` — the provider-status view showing Token Harbor as primary and NVIDIA and OpenRouter as fallbacks. Key values are never shown.
+- `caption-languages.png` — the caption-language menu, including **Hinglish (Roman Urdu / Hindi)**, Urdu, Hindi, and other options.
 
-- `roman-urdu-captions.gif` — Roman Urdu/Hinglish captions with word timings.
-- `ai-vault-failover.gif` — multiple AI keys/providers and automatic failover.
-- `discord-bot-alert.gif` — a Discord status or clip-error alert.
-
-Keep assets reasonably sized for GitHub and do not include account names, API keys, tokens, cookies, or other private data in recordings.
+The screenshots are interface previews, not claims that a particular clip was generated with a specific provider or language.

@@ -9,15 +9,11 @@ Repository: https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER
 
 ## Previews
 
-Add real GIFs or screenshots to `docs/assets/`, then uncomment the matching lines below:
+![Multi-provider AI vault with primary and fallback services](docs/assets/ai-vault.png)
 
-<!--
-![Roman Urdu caption demo](docs/assets/roman-urdu-captions.gif)
-![Multi-key AI vault failover](docs/assets/ai-vault-failover.gif)
-![Discord bot alert](docs/assets/discord-bot-alert.gif)
--->
+![Hinglish (Roman Urdu/Hindi) caption language option](docs/assets/caption-languages.png)
 
-See [docs/assets/README.md](docs/assets/README.md) for the suggested filenames.
+Real interface captures; private account details and API key hints are excluded. See [docs/assets/README.md](docs/assets/README.md) for asset notes.
 
 ## Quick start
 

@@ -6,6 +6,10 @@ Free self-hosted AI clipper for YouTube, Twitch and Kick: captioned Shorts, mult
 
 Character count: 127 (including spaces and punctuation; verify after any edit). Keep the final description under GitHub's 160-character limit.
 
+## GitHub homepage
+
+https://unknownclipping.dpdns.org
+
 ## Recommended GitHub topics
 
 ```text
@@ -36,6 +40,6 @@ Unknown Clipper is a free, open-source, self-hosted alternative to hosted AI cli
 
 ## Manual publishing steps
 
-1. Add the real preview GIFs to `docs/assets/` and uncomment the placeholders in `README.md`.
-2. Paste the About description and topics into the GitHub repository settings after checking the character count.
+1. The README now displays the real screenshots in `docs/assets/`; replace them only with genuine interface captures and keep private details and key hints out.
+2. Paste the About description and topics into GitHub repository Settings → About after checking the character count, and set the homepage to `https://unknownclipping.dpdns.org`.
 3. Review and post the Reddit and AlternativeTo drafts yourself; they have not been published.
