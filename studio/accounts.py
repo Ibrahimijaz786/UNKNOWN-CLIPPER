@@ -329,7 +329,7 @@ def get(aid):
 
 def list_accounts() -> list:
     return [{"id": a["id"], "platform": a["platform"], "label": PLATFORM_NAMES[a["platform"]], "name": a["name"],
-             "added": a["added"], "detail": a.get("detail", "")} for a in _all()]
+             "added": a["added"], "detail": a.get("detail", ""), "needs_reauth": bool(a.get("needs_reauth"))} for a in _all()]
 
 
 def _put(acc):

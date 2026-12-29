@@ -456,8 +456,18 @@ def _post(p):
             _save()
             _mirror(p)
             return
+        if _dead_token(str(e)):
+            # The channel's saved sign-in has ended (revoked, password changed, or the Google app is still in
+            # Testing, where sign-ins end after seven days). Nothing was uploaded, so the post quietly waits
+            # and tries again in half an hour instead of burning its tries and failing: reconnecting the
+            # channel brings it (and older failed posts) back properly.
+            p.update(status="scheduled", due_at=time.time() + 1800, error=str(e)[:600])
+            _save()
+            _mirror(p)
+            return
         p["tries"] += 1
-        p["error"] = str(e)[-300:]
+        _s = str(e)
+        p["error"] = _s if len(_s) <= 600 else _s[:600]
         if p["tries"] < 3 and clip and acc:
             p.update(status="scheduled", due_at=time.time() + 600)  # try again in 10 minutes
         else:
@@ -632,6 +642,38 @@ def retry(pid):
         p.update(status="scheduled", due_at=time.time(), tries=0, error=None)
         _save()
     _mirror(p)
+
+
+_DEAD_TOKEN = ("no longer accepts the saved sign-in", "Connect that channel again")
+
+
+def _dead_token(err) -> bool:
+    return any(m in (err or "") for m in _DEAD_TOKEN)
+
+
+def retry_reauth(account_id):
+    """Bring back posts that died only because this channel's saved sign-in had ended. Called right after
+    the channel is reconnected: failed ones (which never reached the platform) go back to waiting, and
+    still-waiting ones lose the stale error and the tries they burned while the sign-in was dead.
+
+    The second marker matches errors stored before the full message was kept (only its tail survived)."""
+    changed = []
+    with _lock:
+        for p in _posts:
+            if p.get("account") != account_id or p.get("remote_id") or not _dead_token(p.get("error")):
+                continue
+            if p["status"] == "failed":
+                p.update(status="scheduled", due_at=time.time() + 60, tries=0, error=None)
+            elif p["status"] == "scheduled":
+                p.update(tries=0, error=None)
+            else:
+                continue
+            changed.append(p)
+        if changed:
+            _save()
+    for p in changed:
+        _mirror(p)
+    return len(changed)
 
 
 def move(pid, at):

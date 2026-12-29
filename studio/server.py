@@ -2796,6 +2796,11 @@ def connect_callback(platform: str, code: str = "", state: str = "", error: str 
             return _back(connect_error=f"{name} posting isn't switched on for this server's {name} app yet. "
                                        "Whoever runs Unknown Clipper needs to turn its API on in the platform's developer console.")
         return _back(connect_error=f"{name} was not connected: {safe.friendly(e, 420)}")
+    if platform == "youtube":
+        try:
+            posting.retry_reauth(acc["id"])   # posts that died on the old, ended sign-in go back to waiting
+        except Exception:
+            pass
     return _back(connected=platform, name=acc["name"])
 
 
