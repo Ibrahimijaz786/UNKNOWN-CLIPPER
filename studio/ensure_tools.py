@@ -115,7 +115,7 @@ def _ensure_clam(sudo) -> bool:
         return False
     _log(f"ClamAV {clam_version() or '?'} installed.")
     if shutil.which("systemctl"):   # no ClamAV daemon stays running: standalone clamscan runs per upload, then closes
-        _run([*sudo, "systemctl", "disable", "--now", "clamav-daemon"], timeout=180)
+        _run([*sudo, "systemctl", "disable", "--now", "clamav-daemon", "clamav-daemon.socket"], timeout=180)
         _run([*sudo, "systemctl", "disable", "--now", "clamav-freshclam"], timeout=180)
     if shutil.which("freshclam") and not (Path("/var/lib/clamav/main.cvd").exists() or Path("/var/lib/clamav/main.cld").exists()):
         _log("Downloading ClamAV virus signatures (one time, in the background)...")
@@ -178,7 +178,7 @@ def ensure_all():
             if clam_version().startswith(CLAM_WANT) and warp_present():
                 _log(f"ClamAV {CLAM_WANT} and Cloudflare WARP are already installed.")
                 if shutil.which("systemctl"):   # keep it that way: no ClamAV daemon stays running between uploads
-                    _run([*sudo, "systemctl", "disable", "--now", "clamav-daemon"], timeout=180)
+                    _run([*sudo, "systemctl", "disable", "--now", "clamav-daemon", "clamav-daemon.socket"], timeout=180)
                     _run([*sudo, "systemctl", "disable", "--now", "clamav-freshclam"], timeout=180)
                 return
             _apt(sudo, "update", timeout=600)

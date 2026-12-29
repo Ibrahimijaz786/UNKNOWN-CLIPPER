@@ -14,7 +14,7 @@ $SUDO apt-get update
 $SUDO apt-get install -y clamav=1.5.5* clamav-freshclam=1.5.5* clamdscan=1.5.5* \
   || $SUDO apt-get install -y clamav freshclam clamdscan
 # No ClamAV daemon stays running: uploads use the standalone clamscan for that one file, then it closes.
-$SUDO systemctl disable --now clamav-daemon || true
+$SUDO systemctl disable --now clamav-daemon clamav-daemon.socket || true
 $SUDO systemctl disable --now clamav-freshclam || true
 if [ ! -f /var/lib/clamav/main.cvd ] && [ ! -f /var/lib/clamav/main.cld ]; then
   $SUDO freshclam --stdout || true
