@@ -1,0 +1,41 @@
+# GitHub metadata and announcement drafts
+
+## GitHub About description
+
+Free self-hosted AI clipper for YouTube, Twitch and Kick: captioned Shorts, multi-key failover, Discord bot and Docker Compose.
+
+Character count: 127 (including spaces and punctuation; verify after any edit). Keep the final description under GitHub's 160-character limit.
+
+## Recommended GitHub topics
+
+```text
+video-clipper, ai-shorts, self-hosted, yt-dlp, ffmpeg, twitch-clips, youtube-shorts, peakcut, roman-urdu, discord-bot, ai-video, video-editing, docker, fastapi, sherpa-onnx, open-source
+```
+
+Add or remove topics to match the repository's actual feature set; do not add topics that imply a hosted service or a loudness-only fallback.
+
+## Reddit announcement draft
+
+**Suggested title:** Unknown Clipper: self-hosted AI clips from long streams, with captions and multi-key AI failover
+
+**Body:**
+
+I built Unknown Clipper, a free and open-source PeakCut fork for turning long YouTube, Twitch and Kick videos or live streams into captioned 9:16 clips.
+
+It includes a multi-key AI provider vault with automatic failover, Roman Urdu/Roman Hindi caption support, Arabic speech recognition, an optional Discord bot, and a lean Dockerfile with Compose profiles for the app, bot and optional ClamAV sidecar.
+
+Hosted AI providers need your own API key. Ollama, LM Studio and custom OpenAI-compatible endpoints can run without one. There is no loudness-only fallback: without a working AI provider, clips are not made.
+
+Repository: https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER
+
+ClamAV and Cloudflare WARP are optional and off by default. Please follow the subreddit's self-promotion rules before posting.
+
+## AlternativeTo listing blurb
+
+Unknown Clipper is a free, open-source, self-hosted alternative to hosted AI clipping tools. Paste a YouTube, Twitch or Kick link or upload a video to generate captioned vertical clips with AI-selected moments, hooks and metadata. It supports multiple AI keys and automatic provider failover, Roman Urdu and Roman Hindi captions, Arabic speech recognition, live-stream clipping and an optional Discord bot. Run it with Python/ffmpeg or Docker Compose. Hosted AI providers require your own API key; local Ollama, LM Studio and custom endpoints can be used without one. ClamAV and Cloudflare WARP are optional, not required.
+
+## Manual publishing steps
+
+1. Add the real preview GIFs to `docs/assets/` and uncomment the placeholders in `README.md`.
+2. Paste the About description and topics into the GitHub repository settings after checking the character count.
+3. Review and post the Reddit and AlternativeTo drafts yourself; they have not been published.

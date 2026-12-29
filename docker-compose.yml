@@ -1,0 +1,57 @@
+name: unknown-clipper
+
+services:
+  app:
+    build:
+      context: .
+      target: app
+    # Optional long syntax keeps a fresh checkout usable without a .env file.
+    # Compose v2.24+ supports required: false.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      UNKNOWN_CLIPPER_HOST: "${UNKNOWN_CLIPPER_HOST:-0.0.0.0}"
+      UNKNOWN_CLIPPER_PORT: "${UNKNOWN_CLIPPER_PORT:-8765}"
+      UNKNOWN_CLIPPER_DATA: "${UNKNOWN_CLIPPER_DATA:-/data}"
+      UNKNOWN_CLIPPER_MODELS: "${UNKNOWN_CLIPPER_MODELS:-/data/models}"
+      UNKNOWN_CLIPPER_STORAGE_FILE: "${UNKNOWN_CLIPPER_STORAGE_FILE:-/data/storage.json}"
+      # Default is lightweight; an explicit .env value of 1 still opts in.
+      UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS: "${UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS:-0}"
+    ports:
+      - "${UNKNOWN_CLIPPER_PORT:-8765}:${UNKNOWN_CLIPPER_PORT:-8765}"
+    volumes:
+      - uc_data:/data
+      - uc_downloads:/data/downloads
+    restart: unless-stopped
+    init: true
+
+  bot:
+    profiles: ["bot"]
+    build:
+      context: .
+      target: bot
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # The bot reaches the app over the Compose network, not localhost.
+      UNKNOWN_CLIPPER_URL: "${UNKNOWN_CLIPPER_URL:-http://app:8765}"
+    depends_on:
+      - app
+    restart: unless-stopped
+    init: true
+
+  security:
+    profiles: ["security"]
+    # Official ClamAV image; its default entrypoint runs clamd/freshclam.
+    image: clamav/clamav:1.5
+    volumes:
+      - clamav_data:/var/lib/clamav
+    restart: unless-stopped
+    init: true
+
+volumes:
+  uc_data:
+  uc_downloads:
+  clamav_data:

@@ -10,7 +10,7 @@ import httpx
 import numpy as np
 
 from . import ai, config, games, usage, roman
-from . import openshorts_clips
+from . import unknown_clips
 
 WINDOW_SEC, OVERLAP_SEC = 15 * 60, 60
 _CAP_FIX_SEM = threading.Semaphore(2)  # caption tidying: at most two AI calls at once, so clips don't all trip the free limit together
@@ -496,9 +496,9 @@ def find_clips(words, db, duration, title="", uploader="", max_clips=20, min_len
     With force, it is asked to return its best moments instead of none.
     `focus`: what the person clipping wants (a campaign's "what to look for");
     `mode`: balanced (default) / bangers (70+ only) / more (45+ harvest);
-    `game`: the game being played, for its own rules and tags."""
-    # Delegate to OpenShorts adapter
-    return openshorts_clips.find_clips_openshorts(
+    `game`: the game being played, for its own rules and tags. Raises NoAI when no AI provider is available."""
+    # Delegate to the Unknown Clipper selector
+    return unknown_clips.find_clips_openshorts(
         words, db, duration, title, uploader, max_clips, min_len, max_len, log, game, force, focus, min_score,
         mode=mode,
     )

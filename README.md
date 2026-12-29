@@ -2,80 +2,135 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE) [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 
-Turn long videos and live streams into captioned vertical clips, ready to post. Free and open source: run it on your own computer or server, with your own AI key.
+**Unknown Clipper turns long videos and live streams into captioned 9:16 clips for Shorts, Reels and TikTok.**
+**It is free, open-source and self-hosted, built on [PeakCut](https://github.com/haziqahmedqasmi/PeakCut), with a multi-key AI vault, Discord bot and flexible deployment options.**
 
-Paste a YouTube, Twitch or Kick link (or upload a file) and Unknown Clipper finds the moments worth clipping, cuts them to 9:16, adds word-by-word captions and a hook, and can post them to your connected accounts. It can also record a creator's live stream and clip the highlights while the stream is still running.
+Repository: https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER
 
-Unknown Clipper is developed from [PeakCut](https://github.com/HaziqQasmi/peakcut) (MIT licence, see Licence below) — renamed, secured, and extended with automatic server-tool setup, upload malware scanning, a multi-key AI vault with automatic switching, a Discord bot, and one-click updates.
+## Previews
 
-## What it does
+Add real GIFs or screenshots to `docs/assets/`, then uncomment the matching lines below:
 
-- **Clips from any video.** Transcribes the audio, asks an AI which moments would hold a stranger's attention, and renders each one with captions in one of 10 ready-made styles, or a style of your own. Let it decide how many clips, how long and how good, or set that yourself, and tell the AI in your own words what to look for.
-- **Layouts for every video.** Fill the screen, split two people, game with the facecam on top, or follow the speaker.
-- **Fix it by hand.** Mark a part of the video to clip it yourself, re-trim a clip in seconds, or open it in the Studio for cuts, text and music.
-- **Live clipping.** Records a stream into a rolling buffer and clips as it happens, using loudness, chat activity and the transcript. Clip any part from the live timeline, or pause the AI while the stream keeps recording.
-- **Several languages.** Hears English and Arabic (with more speech models available). Captions can be translated into many languages — including Roman Urdu and Roman Hindi — with fonts for Urdu, Hindi, Cyrillic and Vietnamese.
-- **Workspaces per creator.** Channels, clip settings, posting rules and an activity log for each creator you clip.
-- **Posting.** Connect your own YouTube, Instagram and TikTok developer apps and post finished clips by hand, on a schedule, or by itself as they are made — with spacing and daily caps (see Posting your clips). Auto Schedule can also pick the best hours for your audience.
-- **Discord bot.** See whether the site is up, start jobs, and get error alerts in Discord (`bot/` folder).
-- **Server tools set themselves up.** On a Linux server the first start downloads ClamAV 1.5.5 and Cloudflare WARP by itself (see Server tools below).
-- **No sign-in on your own computer.** It opens straight into the dashboard. On a shared server, switch accounts on (`UNKNOWN_CLIPPER_ACCOUNTS=1`) for email or Google sign-in and an admin dashboard.
-- **Your own AI — with room for many keys.** Gemini, OpenAI, Grok, Groq, OpenRouter, Claude, DeepSeek, Mistral, NVIDIA, TokenHarbor, a local model through Ollama, or anything that speaks the OpenAI chat format. Keep several keys per service: Unknown Clipper tests each key's models once, remembers which ones work, and switches to the next working provider by itself when one goes down. A working AI key is needed: without one, no clips are made.
+<!--
+![Roman Urdu caption demo](docs/assets/roman-urdu-captions.gif)
+![Multi-key AI vault failover](docs/assets/ai-vault-failover.gif)
+![Discord bot alert](docs/assets/discord-bot-alert.gif)
+-->
 
-## Buffered quality review (optional)
-
-Off by default. Turn it on for a streamer under their settings, How the AI decides. Instead of reacting to jumps and phrases, Unknown Clipper waits for a batch of 10 to 15 minutes, looks at frames and the transcript together, and makes at most one clip, only when two checks approve it. Many batches give no clip. It uses your own score, length and clips-per-hour settings. It needs an AI model that can look at pictures, and sends frames of the stream to your AI service, which usually costs more per check than words alone. The AI sees still frames, not video, so it can miss quick or quiet moments. A moment already clipped by hand is not clipped again.
+See [docs/assets/README.md](docs/assets/README.md) for the suggested filenames.
 
 ## Quick start
 
-You need Python 3.10 or newer and ffmpeg. On Windows: `winget install Gyan.FFmpeg`. On a Mac: `brew install ffmpeg`. On Linux: `sudo apt install ffmpeg`. Unknown Clipper finds ffmpeg by itself and tells you in the dashboard if it is missing.
+You need Python 3.10 or newer and `ffmpeg`/`ffprobe`. On Windows, install FFmpeg with `winget install Gyan.FFmpeg`; on macOS, use `brew install ffmpeg`; on Debian/Ubuntu Linux, use `sudo apt install ffmpeg`. Unknown Clipper checks for them and reports a missing binary in the dashboard.
 
-Put Unknown Clipper in a short folder that stays put: `C:\unknown-clipper` on Windows, `~/unknown-clipper` on a Mac or Linux. Not inside a temporary folder or an AI assistant's workspace: those get cleaned up, and on Windows a folder that deep stops the speech model from loading (Windows can't open files whose full path is over 260 characters).
+Use a short, permanent folder: `C:\unknown-clipper` on Windows or `~/unknown-clipper` on macOS/Linux. Avoid temporary folders and AI-assistant workspaces, which may be cleaned up. On Windows, very long paths can prevent the speech model from loading.
 
-On Windows:
+### Linux and macOS
 
-```
-git clone https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER.git C:\unknown-clipper
-cd C:\unknown-clipper
-```
-
-On a Mac or Linux:
-
-```
+```bash
 git clone https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER.git ~/unknown-clipper
 cd ~/unknown-clipper
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-(Install the requirements on Windows too, in the folder you cloned.)
-
-Start the server:
-
-```
+cp .env.example .env       # optional; edit it with your settings
 python -m studio.server
 ```
 
-The first start downloads the speech model by itself (about 480 MB, once). On a Linux server with apt, the first start also installs the server tools by itself in the background — ClamAV 1.5.5 and Cloudflare WARP (see Server tools below); that needs root or passwordless sudo once.
+### Windows
 
-Open http://127.0.0.1:8765. There is no sign-in: it opens straight into the dashboard. Open the AI page (the AI card at the bottom of the sidebar), choose your AI service, paste your key and press Save and test (see Choose your AI).
+```powershell
+git clone https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER.git C:\unknown-clipper
+cd C:\unknown-clipper
+pip install -r requirements.txt
+copy .env.example .env     # optional
+python -m studio.server
+```
 
-Running it for other people? Set `UNKNOWN_CLIPPER_ACCOUNTS=1` in `.env` before exposing it: everyone then signs in with email or Google, and each person only sees their own videos, clips and accounts. Put it behind HTTPS (for example a reverse proxy with a certificate) on any public address.
+The first start downloads the speech model once (about 480 MB). Open http://127.0.0.1:8765 and open the AI page to choose a provider and test it. ClamAV and Cloudflare WARP are **not** installed automatically by default; see [Server tools](#server-tools-clamav-and-cloudflare-warp-opt-in).
+
+Running it for other people? Set `UNKNOWN_CLIPPER_ACCOUNTS=1` in `.env` before exposing it. Everyone then signs in with email or Google, and each person only sees their own videos, clips and accounts. Put a public deployment behind HTTPS.
+
+## Run with Docker
+
+Docker Engine and Docker Compose v2.24 or newer are recommended (the Compose file uses optional `env_file` syntax). The image contains Python 3.11, ffmpeg/ffprobe, Deno for yt-dlp's YouTube JavaScript runtime, Noto fonts and the pinned Python requirements; the app does not install ClamAV/WARP unless you explicitly enable that option.
+
+```bash
+cp .env.example .env       # recommended; edit AI and other settings
+# For the optional bot, also add the variables from bot/.env.example to .env.
+docker compose up -d --build
+```
+
+Open http://localhost:8765. The Compose file reads `.env` when present and persists application data, configuration, models and downloads in named volumes. If you change `UNKNOWN_CLIPPER_DATA`, also adjust the corresponding volume mount.
+
+Optional profiles:
+
+```bash
+# Discord bot; add DISCORD_TOKEN and UNKNOWN_CLIPPER_BOT_TOKEN to .env first.
+docker compose --profile bot up -d --build
+
+# Optional ClamAV sidecar with persistent signatures.
+docker compose --profile security up -d
+```
+
+The bot reaches the app at `http://app:8765` by default; set `UNKNOWN_CLIPPER_URL` in `.env` if you need a public or different address. The ClamAV sidecar is optional and is not required by the app. Update a container deployment with `git pull && docker compose up -d --build`; the app does not update itself inside Docker.
+
+## What it does
+
+- **Clips from videos and streams.** Paste a YouTube, Twitch or Kick link, or upload a file. Unknown Clipper transcribes the audio, asks an AI which moments would hold a stranger's attention, cuts them to 9:16, and adds word-by-word captions, a hook, title, description and hashtags.
+- **Layouts and editing.** Choose ready-made styles or a custom style, fill the screen, split two people, use gameplay with facecam, or follow the speaker. Trim clips, mark a part to clip yourself, or use the Studio for cuts, text and music.
+- **Live clipping.** Record a stream into a rolling buffer and clip highlights while it runs, using the transcript, loudness and chat activity. You can also pause AI clipping while recording continues.
+- **Languages and captions.** English is the default speech language. Arabic and Hindi speech are supported with additional speech models. Captions can be translated, including Roman Urdu and Roman Hindi (Hinglish); Urdu and Hindi script caption fonts are bundled. Arabic speech currently produces English captions by default.
+- **Workspaces and posting.** Keep channels, clip settings, posting rules and an activity log per creator. Connect your own YouTube, Instagram and TikTok developer apps to post by hand, on a schedule, or automatically as clips are made, with spacing and daily caps.
+- **Discord bot.** The `bot/` folder provides `/status`, `/addjob`, account linking, `/myjobs`, `/errors`, `/ping`, `/help`, and optional admin alerts.
+- **Buffered quality review (optional).** Off by default. For a streamer under **How the AI decides**, Unknown Clipper can wait for a batch of 10–15 minutes, review frames and transcript together, and make at most one clip only when two checks approve it. It needs a vision-capable AI model; frames are still images, so quick or quiet moments can be missed.
+- **Your own AI, with a multi-key vault.** Keep several keys per provider and several providers at once. Unknown Clipper tests models, remembers which ones work, and switches to the next working provider when one goes down. Switching providers never erases the other saved keys.
+- **No sign-in on your own computer.** The default dashboard opens directly. On a shared server, enable accounts for email/Google sign-in and an admin dashboard.
+
+## Unknown Clipper vs PeakCut
+
+The PeakCut column describes the current [upstream PeakCut repository](https://github.com/haziqahmedqasmi/PeakCut) and its README; upstream features can change. Unknown Clipper is a fork, so shared capabilities are marked as shared rather than presented as unique.
+
+| Capability | Unknown Clipper | PeakCut (upstream) |
+| --- | --- | --- |
+| AI key failover vault | Multiple keys per provider, tested model lists and automatic provider switching | The upstream README describes bring-your-own AI; the multi-key vault is an extension in this fork |
+| No-key mode | Local `ollama`, `lmstudio` and `custom` providers can run without a key; hosted providers need a working key. There is no loudness-only fallback | Local no-key provider options are listed; hosted providers require a key |
+| Discord bot | Included in `bot/` with status, job, linking and alert commands | Not listed in the current upstream README |
+| Roman Urdu / Roman Hindi captions | Explicit Roman-letter/Hinglish caption support with word timings preserved | Roman-letter/Hinglish support is present in upstream code at the audited commit |
+| Arabic speech | Arabic speech model is supported; captions default to English | Arabic speech and English captions are documented |
+| Russian speech / Cyrillic captions | Not ported in this fork | Upstream documents Russian speech and includes Cyrillic caption/font support |
+| Vietnamese captions | Not ported in this fork | Upstream code includes Vietnamese caption and font support |
+| Buffered vision review | Optional frame + transcript review with two approvals | Optional buffered quality review is documented |
+| ClamAV / Cloudflare WARP | Opt-in installation with `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1`, or run `install-tools.sh` manually | Not listed in the current upstream README |
+| Docker Compose | Minimal app image with optional `bot` and `security` profiles | Upstream documents a Compose deployment with PostgreSQL and Caddy |
 
 ## Choose your AI
 
-Unknown Clipper needs a chat model that can return JSON. The easy way is in the dashboard: the AI page. Pick the service, paste your key, press Find models to choose from the service's own list, then Save and test. The key is kept in the data folder on your machine and is never shown again.
+Unknown Clipper needs a chat model that can return JSON. The easiest setup is in the dashboard: open the AI page, choose a service, paste a key if required, press **Find models**, choose a model, then **Save and test**. Keys are stored in the data folder and are not shown again.
 
-You can keep **more than one key per service** and keys for several services at once. When a key is first added, Unknown Clipper tests the service's models with it once and remembers which ones actually work — the model lists only ever offer models your keys can really use. If the chosen service goes down, Unknown Clipper switches to the next working one by itself. Switching services never deletes another service's saved keys.
+### No API key and loudness-only behavior
 
-If you prefer a file (or run a server), the same three things can go in `.env`. What is saved in the dashboard wins:
+**Hosted providers require a working API key.** You can run without an API key only by configuring a local/no-key provider such as `ollama`, `lmstudio`, or a `custom` OpenAI-compatible endpoint. In that case the local model still selects moments and writes clip text; no key is needed by that provider.
 
+There is **no loudness-only clipping fallback** in this codebase. If no working AI provider is configured, job creation, upload start and live recording are refused instead of silently picking the loudest moments. Add a working hosted key or a local AI model when you want AI-selected moments, smarter hook/topic selection, titles, descriptions and hashtags. Providers such as Token Harbor, NVIDIA NIM and OpenRouter may offer free or low-cost tiers; check their current pricing and limits.
+
+For a local provider, for example:
+
+```ini
+UNKNOWN_CLIPPER_AI_PROVIDER=ollama
+UNKNOWN_CLIPPER_AI_MODELS=llama3.1
+# No UNKNOWN_CLIPPER_AI_KEY is required for Ollama.
 ```
+
+For a hosted provider, the equivalent `.env` settings are:
+
+```ini
 UNKNOWN_CLIPPER_AI_PROVIDER=gemini
 UNKNOWN_CLIPPER_AI_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite
 UNKNOWN_CLIPPER_AI_KEY=your-key-here
 ```
 
-Which Gemini model. Older models may be refused for new keys: on the AI page, press Find models to see what yours can use.
+What is saved in the dashboard wins over `.env`. `UNKNOWN_CLIPPER_AI_MODELS` uses the model id exactly as the service names it; several comma-separated ids are tried in order as a fallback. Model names and availability change often, so use **Find models** to see what your key can actually use.
 
 | `UNKNOWN_CLIPPER_AI_PROVIDER` | Service | Where to get a key |
 | --- | --- | --- |
@@ -87,44 +142,72 @@ Which Gemini model. Older models may be refused for new keys: on the AI page, pr
 | `anthropic` | Claude | https://console.anthropic.com |
 | `deepseek` | DeepSeek | https://platform.deepseek.com/api_keys |
 | `mistral` | Mistral | https://console.mistral.ai/api-keys |
-| `together`, `fireworks`, `cerebras`, `nvidia` | Hosted open models | each service's own site |
-| `moonshot`, `qwen` | Kimi, Qwen | each service's own site |
+| `together`, `fireworks`, `cerebras`, `nvidia` | Hosted open models | Each service's own site; NVIDIA's key portal is https://build.nvidia.com |
+| `moonshot`, `qwen` | Kimi, Qwen | Each service's own site |
+| `tokenharbor` | Token Harbor | https://tokenharbor.ai/dashboard/api-keys |
 | `lmstudio` | A model on your own machine, no key | https://lmstudio.ai |
 | `ollama` | A model on your own machine, no key | https://ollama.com |
-| `custom` | Any OpenAI-compatible address: also set `UNKNOWN_CLIPPER_AI_BASE_URL` | |
+| `custom` | Any OpenAI-compatible address; also set `UNKNOWN_CLIPPER_AI_BASE_URL` | Optional, depending on the endpoint |
 
-`UNKNOWN_CLIPPER_AI_MODELS` is the model id exactly as the service names it. Model names change often, so check the service's current list. Several ids separated by commas are tried in order, which gives you a fallback.
+You pay the AI provider directly for what you use. The AI page shows requests and tokens by video and purpose. Speech-to-text runs on your own machine; the separate optional AI audio-listening pass, when enabled, sends the selected clip's audio to a Gemini-compatible service.
 
-A fast, inexpensive model is the right choice. A one-hour video is read in about four requests.
+### How multi-key AI failover works
 
-You pay the AI service directly for what you use. The AI page in the app shows how many requests and tokens each video took.
+1. Add one or more keys for a provider. Adding a key never replaces the provider's other keys or another provider's saved configuration.
+2. Unknown Clipper tests the available models once with the key and remembers the models that answer. The model picker only offers models proven usable by that key.
+3. The active provider is tried first, followed by saved fallback providers and other usable saved providers. If one goes down, calls move to the next working provider.
+4. Saving a different provider or key in the dashboard preserves the rest of the vault. Only proven models are shown as usable; an untested model is not presented as a guarantee.
 
-Speech to text does not use the AI service. It runs on your own machine, so audio never leaves it.
+## Videos in Arabic and caption languages
 
-## Videos in Arabic
+Unknown Clipper hears English by default. To clip Arabic speech, add the Arabic speech model once in **Settings → Speech models** (about 107 MB), or choose Arabic under Options when adding a video and Unknown Clipper offers to download it. Set a creator's language on their Setup page so live recordings use it too. It understands Modern Standard Arabic and everyday dialects, and the AI turns English words mixed into Arabic speech back into English. Captions on Arabic clips are English by default.
 
-Unknown Clipper hears English by default. To clip videos in Arabic, add the Arabic speech model once in Settings → Speech models (about 107 MB), or choose Arabic under Options when adding a video and Unknown Clipper offers to download it. Set a creator's language on their Setup page so their live recordings use it too. It understands Modern Standard Arabic and everyday dialects, and the AI turns English words said in between back into English. Captions on the clips are in English.
+Roman Urdu and Roman Hindi (Hinglish) captions preserve the spoken words and their timings instead of translating them into English. Urdu and Hindi script captions, plus translations into the other caption languages listed in the app, are also supported. Arabic is not currently one of the Arabic-script caption output choices; it is handled through speech recognition and English captions.
 
 ## Settings
 
-Everything is set through environment variables, normally in a `.env` file next to this README. `.env.example` lists every setting. The ones that matter first:
+Everything is set through environment variables, normally in a `.env` file next to this README. `.env.example` lists the settings. The ones that matter first:
 
 | Setting | What it is for |
 | --- | --- |
-| `UNKNOWN_CLIPPER_AI_PROVIDER`, `UNKNOWN_CLIPPER_AI_MODELS`, `UNKNOWN_CLIPPER_AI_KEY` | The AI that picks clips and writes titles (or set it in the dashboard) |
+| `UNKNOWN_CLIPPER_AI_PROVIDER`, `UNKNOWN_CLIPPER_AI_MODELS`, `UNKNOWN_CLIPPER_AI_KEY` | The AI that picks clips and writes titles; local no-key providers do not need `UNKNOWN_CLIPPER_AI_KEY` |
+| `UNKNOWN_CLIPPER_AI_AHEAD` | How many video parts may be picked by the AI at once (default `3`, clamped to `1`–`8`; `1` keeps sequential picking) |
 | `UNKNOWN_CLIPPER_ACCOUNTS` | `1` makes everyone sign in. Use it on any server other people can reach |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connecting YouTube (and Sign in with Google). Or save them on Settings → Connected apps |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connecting YouTube and Sign in with Google; or save them on **Settings → Connected apps** |
 | `UNKNOWN_CLIPPER_SMTP_HOST`, `UNKNOWN_CLIPPER_SMTP_USER`, `UNKNOWN_CLIPPER_SMTP_PASSWORD`, `UNKNOWN_CLIPPER_MAIL_FROM` | Confirmation and password emails |
 | `UNKNOWN_CLIPPER_DATA` | Where videos, clips and the database are kept (default `./data`) |
-| `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS` | `0` turns off the automatic ClamAV/WARP install on Linux servers |
+| `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS` | `0` (default) disables automatic ClamAV/WARP installation; `1` explicitly enables it on Linux |
 | `UNKNOWN_CLIPPER_UPDATE_CHECK` | `0` turns off the update check on GitHub |
-| `UNKNOWN_CLIPPER_YT_COOKIES` | Optional: path to a cookies file for age-gated/restricted YouTube videos. Keep the file private and never commit it |
+| `UNKNOWN_CLIPPER_YT_COOKIES` | Optional path to a cookies file for age-gated/restricted YouTube videos. Keep it private and never commit it |
 
-`.env`, the secrets folder and all user data are ignored by git. Keep keys there, never in the code.
+`.env`, secrets and user data are ignored by git. Keep keys there, never in the code.
+
+## Server tools: ClamAV and Cloudflare WARP (opt-in)
+
+On an apt-based Linux server, automatic installation is **off by default**. Set `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1` to opt in, or run the manual installer:
+
+```bash
+sudo bash install-tools.sh
+```
+
+When explicitly enabled, startup checks for missing tools in the background and can install:
+
+- **ClamAV 1.5.5** (or the distribution's version where 1.5.5 is not offered) for virus-scanning uploads, including a one-time signature download.
+- **Cloudflare WARP**, used automatically when YouTube blocks the server's own address so downloads can continue through WARP.
+
+It needs root or passwordless sudo, apt and network access once. On Windows and macOS this step is skipped; install ClamAV/WARP yourself if you want them. With the flag unset or `0`, startup does not download these tools.
+
+How scanning works:
+
+- **No ClamAV daemon is left running by the native installer.** The standalone scanner runs only when someone uploads a file, scans that one file, then closes. Signatures refresh at most weekly during a check when they are older than seven days.
+- **Built-in upload checks always apply:** known program/archive headers are refused, the file must match the video kind its name claims (checked with ffprobe, including at the end of chunked uploads), and it must contain a real video stream. Non-admin uploads also get a ClamAV scan when `clamscan` is installed; a flagged file is refused and deleted. Admin uploads skip the ClamAV step but not the built-in video checks.
+- **Honest limit:** ClamAV reads files the way its engine parses them, so a payload hidden inside a genuinely valid video container can slip past it. Disguised programs and fake videos cannot be assumed safe either. Treat uploads from people you do not trust accordingly; neither ClamAV nor the built-in checks are infallible.
+
+The optional Compose `security` profile runs the official ClamAV sidecar with a persistent signature volume. It is not required for the app, and the app's current upload scanner uses local `clamscan` when available rather than automatically connecting to that sidecar.
 
 ## Posting your clips
 
-Unknown Clipper can post finished clips for you, by hand, on a schedule, or by itself as they are made. You connect your own developer app for each network once, and people then connect their accounts with one click. In Settings → Connected apps, press Set up on each platform and follow the steps shown, or put the keys in `.env` (see `.env.example`):
+Unknown Clipper can post finished clips by hand, on a schedule, or automatically as they are made. Connect your own developer app for each network once, and people can connect their accounts with one click. In **Settings → Connected apps**, press **Set up** on each platform and follow the steps shown, or put the keys in `.env`:
 
 | Network | Where to make the app | Keys in `.env` |
 | --- | --- | --- |
@@ -132,78 +215,60 @@ Unknown Clipper can post finished clips for you, by hand, on a schedule, or by i
 | Instagram | Meta for Developers | `UNKNOWN_CLIPPER_IG_APP_ID`, `UNKNOWN_CLIPPER_IG_APP_SECRET`, `UNKNOWN_CLIPPER_IG_CONFIG_ID` |
 | TikTok | TikTok for Developers | `UNKNOWN_CLIPPER_TIKTOK_CLIENT_KEY`, `UNKNOWN_CLIPPER_TIKTOK_CLIENT_SECRET` |
 
-Until each network reviews your app, uploads may stay private and only test accounts can connect. Instagram fetches each clip from your server, so it needs Unknown Clipper on a public https address.
+Until each network reviews your app, uploads may stay private and only test accounts can connect. Instagram fetches each clip from your server, so it needs Unknown Clipper on a public HTTPS address.
 
-Good to know:
-
-- **YouTube sign-ins and the 7-day rule.** If your Google app's OAuth consent screen is still in **Testing** mode, Google ends every saved sign-in after **7 days**, and uploads start failing until the channel is connected again. Publish the app (Google Cloud Console → APIs & Services → OAuth consent screen → **Publish app**, moving it to production) and sign-ins stop expiring. Unknown Clipper marks channels whose sign-in has ended with a "Reconnect needed" note, waiting posts recover by themselves once the channel is reconnected, and clips that already failed only because of the dead sign-in are put back to waiting automatically.
-- Posts go out through the same checks as jobs started in the app, including the upload checks below.
-
-## Server tools: ClamAV 1.5.5 and Cloudflare WARP, installed automatically
-
-On a Linux server (apt-based), the first start downloads two server tools by itself, in the background, and repeats whenever one goes missing:
-
-- **ClamAV 1.5.5** (the pinned version, or your distro's where 1.5.5 is not offered) for virus-scanning uploads, including a one-time download of its signatures.
-- **Cloudflare WARP**, used automatically when YouTube blocks this server's own address, so downloads keep working.
-
-It needs root or passwordless sudo, apt and network access once. To do it by hand instead, run `sudo bash install-tools.sh`. To turn the automatic install off, set `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=0`. On Windows and Mac this step is skipped — install ClamAV/WARP yourself there if you want them.
-
-How the scanning works:
-
-- **No ClamAV daemon is left running.** The standalone scanner runs only when someone uploads a file, scans that one file, then closes. Its signatures refresh at most weekly, during a check, when they are older than seven days.
-- **Uploads are checked before they are kept:** known program/archive headers are refused outright, the file must really be the video kind its name claims (checked with ffprobe, including at the end of chunked uploads), and it must contain a real video stream. Non-admin uploads then also get the ClamAV scan; a file ClamAV flags is refused and deleted. The admin account's own uploads skip the ClamAV step; the built-in video checks still apply to them.
-- Honest limit: ClamAV reads files the way its engine parses them, so a payload hidden inside a genuinely valid video container can slip past it (disguised programs and fake videos cannot). Treat uploads from people you don't trust accordingly.
+**YouTube sign-ins and the 7-day rule:** if your Google app's OAuth consent screen is still in **Testing** mode, Google ends every saved sign-in after **7 days**, and uploads start failing until the channel is connected again. Publish the app (Google Cloud Console → APIs & Services → OAuth consent screen → **Publish app**, moving it to production) and sign-ins stop expiring. Unknown Clipper marks channels whose sign-in has ended with a **Reconnect needed** note; waiting posts recover after reconnecting, and clips that failed only because of the dead sign-in are put back to waiting automatically.
 
 ## Discord bot
 
-The `bot/` folder contains a Discord bot for Unknown Clipper: `/status` (is the site up, how many users, job and AI health), `/addjob <url>` (start a job from Discord as your linked account), `/link` and `/unlink` (link your Discord account to your Unknown Clipper account with a 6-digit code), `/myjobs`, `/errors` (latest clip failures in plain English), `/ping` and `/help`, plus automatic alerts to your admin channel when clips fail or the site goes down. Setup steps are in `bot/README.md`.
+The `bot/` folder contains a Discord bot for Unknown Clipper: `/status` (site, users, job and AI health), `/addjob <url>` (start a job as your linked account), `/link` and `/unlink` (link accounts with a 6-digit code), `/myjobs`, `/errors` (latest clip failures), `/ping` and `/help`, plus automatic alerts to an admin channel when clips fail or the site goes down. Setup and token security are documented in [bot/README.md](bot/README.md).
 
 ## Gaming streams: the facecam
 
-For a streamer with a webcam on screen, choose the Gameplay + facecam layout in your style (Styles). The game then fills the whole vertical clip and the streamer's webcam is cut out of the stream and placed over it, so viewers see the play and the reaction at once.
-
-Unknown Clipper finds the webcam by itself, wherever the streamer put it: any corner, halfway down either side, along the top or bottom, with a margin round it, or a phone held upright. When no webcam is found, the game simply fills the screen. By default the webcam sits flush against the left edge, clear of the like, comment and share buttons on the right of Shorts, Reels and TikTok, of the account name and description along the bottom, and of the heading and captions.
+For a streamer with a webcam on screen, choose the **Gameplay + facecam** layout in your style. The game fills the vertical clip and the streamer's webcam is cut out and placed over it, so viewers see the play and reaction at once. Unknown Clipper looks for the webcam in common positions; when none is found, the game simply fills the screen. By default the webcam sits clear of the like/comment/share buttons and the bottom account/description area.
 
 ## Admins
 
-This only matters with accounts switched on (`UNKNOWN_CLIPPER_ACCOUNTS=1`); without them you are the owner and can do everything. An account is an admin only when the database says so. No email address is special in the code and no web request can change a role. Do it on the machine that runs Unknown Clipper:
+This only matters with accounts switched on (`UNKNOWN_CLIPPER_ACCOUNTS=1`); without them you are the owner and can do everything. An account is an admin only when the database says so. No email address is special in the code and no web request can change a role. On the machine that runs Unknown Clipper:
 
-```
+```bash
 python -m studio.admin grant you@example.com
 ```
 
-`revoke` and `list` work the same way. The admin dashboard is at `/admin` and answers "not found" to everyone else.
+`revoke` and `list` work the same way. The admin dashboard is at `/admin` and answers “not found” to everyone else.
 
 ## How it is built
 
 | Part | What it is |
 | --- | --- |
 | `studio/` | The server: FastAPI, the clip pipeline, live recording, accounts |
-| `studio/ai.py` | The only file that talks to an AI service. Add a provider here |
-| `web/` | The pages: landing, sign-in, the app, the admin dashboard (plain HTML, CSS and JavaScript, no build step) |
+| `studio/ai.py` | The file that talks to AI services and manages the provider vault |
+| `studio/unknown_clips.py` | Three-pass clip selection, scoring and verification |
+| `web/` | Landing, sign-in, app and admin pages (plain HTML, CSS and JavaScript; no build step) |
 | `bot/` | The Discord bot |
+| `Dockerfile`, `docker-compose.yml` | Lean app/bot images and optional Compose profiles |
 
-Video work is done with ffmpeg and yt-dlp. Speech is transcribed with sherpa-onnx and NVIDIA's Parakeet model (English) and FastConformer Arabic model, both released by NVIDIA under the Creative Commons Attribution 4.0 licence (CC-BY-4.0). The Arabic model was converted for sherpa-onnx with `tools/export_arabic_model.py`. Caption fonts are under the SIL Open Font License (see `studio/fonts/`). Data is kept per user: accounts in the database, videos and clips in each user's own folder.
+Video work uses ffmpeg and yt-dlp. Speech is transcribed with sherpa-onnx and NVIDIA's Parakeet model (English) and FastConformer Arabic model, both released by NVIDIA under CC-BY-4.0. The Arabic model was converted for sherpa-onnx with `tools/export_arabic_model.py`. Caption fonts are under the SIL Open Font License (see `studio/fonts/`). Data is kept per user: accounts in the database, videos and clips in each user's own folder.
 
 ## Where your videos and clips are kept
 
-Everything Unknown Clipper keeps is in one folder: videos, clips, recordings, creators, settings and the speech model. By default it is the `data` folder inside Unknown Clipper; Settings → Storage shows the folder and how much room its drive has. To keep it elsewhere, set `UNKNOWN_CLIPPER_DATA` in `.env` to another folder and restart. If the drive is nearly full, Unknown Clipper says so and stops taking new videos until there is room.
+Everything Unknown Clipper keeps is in one folder: videos, clips, recordings, creators, settings and the speech model. By default it is the `data` folder inside Unknown Clipper; **Settings → Storage** shows the folder and how much room its drive has. To keep it elsewhere, set `UNKNOWN_CLIPPER_DATA` in `.env` to another folder and restart. If the drive is nearly full, Unknown Clipper says so and stops taking new videos until there is room.
 
 ## Updating
 
-Unknown Clipper checks GitHub once a minute while it runs. When a newer version is out, the dashboard shows a notice within a minute or two (no restart needed), with the version (from the `VERSION` file) and what changed. Press **Update now** on the notice to install it in place, or switch on Settings → Updates → Update automatically (off by default). It waits until nothing is recording or being made, and keeps the old version if the new one can't start.
+Unknown Clipper checks GitHub once a minute while it runs. When a newer version is out, the dashboard shows a notice within a minute or two (no restart needed), with the version from `VERSION` and what changed. Press **Update now** on the notice to install it in place, or switch on **Settings → Updates → Update automatically** (off by default). It waits until nothing is recording or being made and keeps the old version if the new one cannot start.
 
-Changed Unknown Clipper's code yourself? It still updates: your changes are saved first and put back on top of the new version. If they don't fit, or Unknown Clipper can't start with them, it runs the new version without them and the dashboard tells you where they are. Your `.env`, keys and clips are not touched. Only the two commit ids are sent to GitHub; set `UNKNOWN_CLIPPER_UPDATE_CHECK=0` to turn the check off.
+Changed Unknown Clipper's code yourself? It still updates: your changes are saved first and put back on top of the new version. If they do not fit, or the new version cannot start, it runs the new version without them and the dashboard tells you where they are. Your `.env`, keys and clips are not touched. Only the two commit ids are sent to GitHub; set `UNKNOWN_CLIPPER_UPDATE_CHECK=0` to turn the check off.
 
-Prefer the terminal? `git pull && pip install -r requirements.txt` in the Unknown Clipper folder, then restart it.
+Prefer the terminal? Run `git pull && pip install -r requirements.txt` in the Unknown Clipper folder, then restart it. With Docker, use `git pull && docker compose up -d --build` instead.
 
 ## How it behaves under load
 
-The page asks the server one small question every few seconds. When nothing has changed, the answer comes straight from memory. Each person's videos wait in their own line and the lines take turns, so one person cannot hold everyone up. The server measures its own processor, memory and disk every second; extra work starts only while there is room, waits briefly when it is nearly full, and continues the moment it frees up. There are no limits on upload size, video length, recordings, creators or storage unless you set them in `.env`. Request sizes are always capped, so junk can't fill the memory, and uploads are virus-checked as described above.
+The page asks the server one small question every few seconds. When nothing has changed, the answer comes straight from memory. Each person's videos wait in their own line and the lines take turns, so one person cannot hold everyone up. The server measures its own processor, memory and disk every second; extra work starts only while there is room, waits briefly when it is nearly full, and continues when it frees up. There are no limits on upload size, video length, recordings, creators or storage unless you set them in `.env`. Request sizes are always capped, so junk cannot fill the memory, and uploads are checked as described above.
 
 ## Security
 
-With sign-in off, Unknown Clipper listens on this computer only (127.0.0.1), refuses changes sent by other websites, and only answers to its own address. Do not expose it to the internet that way: turn accounts on.
+With sign-in off, Unknown Clipper listens on this computer only (`127.0.0.1`), refuses changes sent by other websites, and only answers to its own address. Do not expose it to the internet that way: turn accounts on. The Docker image listens on `0.0.0.0` inside the container and publishes the configured port; put it behind HTTPS and enable accounts on a public server.
 
 Passwords are stored only as salted scrypt hashes. Sessions are random tokens stored hashed; cookies are HTTP-only. Every route works out who is asking from the session, never from the request, so users only reach their own data. Only known video sites are fetched, and text from videos is treated as data when it is shown to the AI. Found a problem? Please report it privately to the maintainers instead of opening a public issue.
 
@@ -211,8 +276,30 @@ Passwords are stored only as salted scrypt hashes. Sessions are random tokens st
 
 Clip videos you made, or have permission to use. You are responsible for the rights to what you download, clip and post, and for following the terms of the sites you fetch from and post to.
 
+## FAQ
+
+### Can I run Unknown Clipper without an AI API key?
+
+**Not with a hosted API provider; yes with a local/no-key provider.** Ollama, LM Studio and a custom OpenAI-compatible endpoint can run without a key. Hosted services such as Token Harbor, NVIDIA NIM, OpenRouter, Gemini and OpenAI require a working key. There is no loudness-only fallback: without a working AI provider, no clips are made. Add a key or local model for smarter moment, hook and topic selection.
+
+### How is Unknown Clipper different from PeakCut?
+
+Unknown Clipper is a PeakCut fork with Unknown Clipper naming and environment variables, a multi-key AI vault with automatic failover, a Discord bot, opt-in ClamAV/WARP setup and a minimal Compose app/bot/security setup. Core clipping, local speech, Arabic speech, caption handling and buffered review are shared with or extended from PeakCut rather than unique to this fork.
+
+### Does Unknown Clipper support Roman Urdu, Roman Hindi, and Arabic captions?
+
+It supports **Roman Urdu and Roman Hindi (Hinglish)** captions with word timings preserved. It supports **Arabic speech**, but Arabic clips currently produce **English captions by default**, not Arabic-script captions. Urdu and Hindi script caption options are also available.
+
+### How does multi-key AI failover work?
+
+You can save multiple keys per provider and multiple providers. Unknown Clipper tests models, remembers which ones work, tries the active provider first and then saved fallbacks, and switches to the next working provider when one goes down. Adding or switching keys does not erase the other saved keys.
+
+### Are ClamAV and Cloudflare WARP required?
+
+No. They are optional and installation is off by default. Enable `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1` or run `sudo bash install-tools.sh` if you want them. Built-in video checks still apply without them, and ClamAV scanning is not infallible.
+
 ## Licence
 
 MIT. Caption fonts in `studio/fonts/` are under the SIL Open Font License, except Luckiest Guy (Apache 2.0); the licence texts are in the same folder.
 
-Unknown Clipper is a modified version of PeakCut by Haziq Qasmi, under the MIT licence. The licence covers the code, not either project's name or logo.
+Unknown Clipper is a modified version of [PeakCut](https://github.com/haziqahmedqasmi/PeakCut) by Haziq Qasmi, under the MIT licence. The licence covers the code, not either project's name or logo.

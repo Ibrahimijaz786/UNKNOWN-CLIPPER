@@ -121,7 +121,7 @@ def _startup():
     render.install_fonts()
     if _tools.missing():
         print("\n  " + _tools.HELP + "\n", flush=True)
-    ensure_tools.start_background()   # ClamAV 1.5.5 + Cloudflare WARP on Linux servers: downloaded in the background when missing
+    ensure_tools.start_background()   # Optional ClamAV/WARP install; only runs when UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1
     if not transcribe.REMOTE and config.env("UNKNOWN_CLIPPER_FETCH_MODEL", "1") != "0":     # the speech model: fetched now, in the background, if it was never downloaded
         from . import fetch_model
         threading.Thread(target=lambda: _quiet(fetch_model.ensure), daemon=True).start()

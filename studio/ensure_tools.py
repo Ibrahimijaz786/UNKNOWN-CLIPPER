@@ -1,15 +1,16 @@
-"""Server tools Unknown Clipper downloads by itself on a Linux server: ClamAV (1.5.5) and Cloudflare WARP.
+"""Optional Linux server tools: ClamAV (1.5.5) and Cloudflare WARP.
 
-Checked on every start in a background thread (see studio/server.py `_startup`): whatever is missing is
-downloaded with apt — ClamAV pinned to 1.5.5 first, falling back to the distro's version where 1.5.5 is not
-offered, and Cloudflare WARP from Cloudflare's own apt repository. Nothing blocks startup on it: uploads and
-downloads keep working with the built-in checks while the download runs, and a failure is only logged here.
+Installation is opt-in. Set UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1 to check on startup and download whatever
+is missing with apt — ClamAV pinned to 1.5.5 first, falling back to the distro's version where 1.5.5 is not
+offered, and Cloudflare WARP from Cloudflare's own apt repository. The default (unset or 0) never downloads
+server tools. When enabled, nothing blocks startup: uploads and downloads keep working with the built-in
+checks while installation runs, and a failure is only logged here.
 
-It needs root (or passwordless sudo), apt and network access. It does nothing on Windows/macOS, on a system
-without apt-get, or when UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=0. `install-tools.sh` in the repo root does the
-same steps by hand. Once installed the tools stay installed, so later starts only check and move on. ClamAV itself is not
-left running: uploads use the standalone `clamscan` binary for that one file and it exits straight after
-(the admin's own uploads skip even that — see `_malware_check` in server.py).
+It needs root (or passwordless sudo), apt and network access. It does nothing on Windows/macOS or on a system
+without apt-get. `install-tools.sh` in the repo root does the same steps by hand. Once installed the tools stay
+installed, so later enabled starts only check and move on. ClamAV itself is not left running: uploads use the
+standalone `clamscan` binary for that one file and it exits straight after (the admin's own uploads skip even
+that — see `_malware_check` in server.py).
 """
 import os
 import re
@@ -147,11 +148,16 @@ def _ensure_warp(sudo) -> bool:
     return warp_present()
 
 
+def auto_install_enabled() -> bool:
+    """Only an explicit 1 opts in; an unset or blank variable is safe for containers and lightweight installs."""
+    return os.environ.get("UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS", "0").strip() == "1"
+
+
 def ensure_all():
-    """Download whatever server tool is missing. Runs in a thread; never raises, never blocks the server."""
+    """Download missing server tools only when explicitly enabled; never raises or blocks the server."""
     try:
-        if os.environ.get("UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS", "1") == "0":
-            _log("Auto-install is off (UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=0); ClamAV/WARP checks only.")
+        if not auto_install_enabled():
+            _log("Auto-install is off (set UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1 to enable); no tools will be downloaded.")
             return
         if not sys.platform.startswith("linux"):
             _log("ClamAV/WARP auto-install is for Linux servers; skipping here.")
@@ -192,5 +198,7 @@ def ensure_all():
 
 
 def start_background():
-    """Start the check/download once, in the background, when the server starts."""
+    """Start the optional check/download thread only when installation was explicitly enabled."""
+    if not auto_install_enabled():
+        return
     threading.Thread(target=ensure_all, daemon=True, name="ensure-tools").start()

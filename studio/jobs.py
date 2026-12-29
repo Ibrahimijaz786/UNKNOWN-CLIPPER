@@ -1564,16 +1564,132 @@ def _run_job(job):
                     _set(job, progress=max(job["progress"], 0.14 + 0.78 * ((a_ - lo) + p * (b_ - a_)) / max(1, hi - lo)))
             heard[i] = ahead.submit(ctx.bind(transcribe.transcribe), audio[a_:b_], tp, speech)
 
+    # Optional block-level AI parallelism. Only brain.find_clips runs in these workers: transcript words,
+    # clip IDs, duplicate checks, renders and job saves stay on this thread and are committed in video order.
+    # A later block can be asked before an earlier one has finished, so its estimated clip quota is checked
+    # again before its answer is used; if the real quota differs, that answer is replaced rather than changing
+    # the sequential selection rules. UNKNOWN_CLIPPER_AI_AHEAD=1 keeps the original loop completely sequential.
+    ai_ahead = config.AI_AHEAD
+    parallel = ai_ahead > 1 and len(blocks) > 1 and done_blocks < len(blocks)
+    ai_pool = ThreadPoolExecutor(ai_ahead, thread_name_prefix="aiblocks") if parallel else None
+    prep_futures, ai_futures, ai_quotas = {}, {}, {}
+    prep_next = ai_next = done_blocks
+    reservations, ordered_bi = {}, done_blocks
+    # Workers get immutable copies of the job fields they need. In particular, they never inspect
+    # job["clips"] or a skip set while the ordered thread is committing earlier blocks.
+    ai_title, ai_uploader = job["title"], job["uploader"]
+    ai_creator, ai_source_name, ai_game = job.get("creator"), src.get("name"), game
+    ai_options = dict(o)
+
+    def prep_block(bi):
+        """Prepare one block's words without touching the shared transcript or job state."""
+        if forcing or yt:
+            a_, b_ = blocks[bi]
+            shift_ = a_ / 16000
+            source = words if forcing else yt[0]
+            return [dict(w, s=round(w["s"] - shift_, 2), e=round(w["e"] - shift_, 2))
+                    for w in source if a_ / 16000 <= w["s"] < b_ / 16000]
+        hear(bi)
+        return heard[bi]       # a Future shared by the main thread and this block's AI worker
+
+    def prep_result(bi):
+        p = prep_futures[bi]
+        return p.result() if hasattr(p, "result") else p
+
+    def find_block(bi, prep, quota):
+        """One worker's AI call; its log and result are returned, never merged into shared state here."""
+        bw = prep.result() if hasattr(prep, "result") else prep
+        if len(bw) < 8 or quota <= 0:
+            return [], {"model": None, "tokens": 0, "note": ""}, []
+        a_, b_ = blocks[bi]
+        s0_ = int((a_ - lo) / 16000)
+        task_notes = []
+        usage.set_context(ai_creator, ai_title or ai_source_name)
+        found_, ai_ = brain.find_clips(
+            bw, db[s0_: s0_ + int((b_ - a_) / 16000) + 1], (b_ - a_) / 16000, ai_title,
+            ai_uploader, quota, int(ai_options["min_len"]), int(ai_options["max_len"]), task_notes.append,
+            game=ai_game, force=bool(ai_options.get("force")), focus=ai_options.get("focus", ""),
+            min_score=70 if (ai_options.get("all80") or ai_options.get("mode") == "bangers") else 0,
+            mode="bangers" if ai_options.get("all80") else str(ai_options.get("mode") or "balanced"))
+        return found_, ai_, task_notes
+
+    def submit_block(bi):
+        """Submit a lookahead call with a quota estimated from committed and reserved clips.
+
+        Reservations make this main-thread-only calculation include earlier look-ahead calls that have not
+        committed yet. A later result is still checked against the real sequential quota before it is used.
+        """
+        if int(o["max_clips"]) - len(job["clips"]) <= 0:
+            ai_futures[bi], ai_quotas[bi] = None, None
+            reservations.pop(bi, None)
+            return
+        if any(b not in reservations for b in range(ordered_bi, bi)):
+            # Keep the look-ahead window contiguous: a later call must not jump over an earlier
+            # block that has not been submitted and may still need clips.
+            ai_futures[bi], ai_quotas[bi] = None, None
+            return
+        pending = sum(q for b, q in reservations.items() if ordered_bi <= b < bi)
+        left_ = max(0, int(o["max_clips"]) - len(job["clips"]) - pending)
+        if left_ <= 0:
+            # Nothing is needed unless an earlier call under-delivers. If that happens, parallel_result
+            # submits this block with its real quota when the ordered loop reaches it.
+            ai_futures[bi], ai_quotas[bi] = None, None
+            reservations.pop(bi, None)
+            return
+        quota_ = max(1, math.ceil(left_ / (len(blocks) - bi)))
+        ai_quotas[bi] = quota_
+        reservations[bi] = quota_
+        ai_futures[bi] = ai_pool.submit(ctx.bind(find_block), bi, prep_futures[bi], quota_)
+
+    def advance_parallel(through):
+        nonlocal prep_next, ai_next
+        through = min(through, len(blocks) - 1)
+        while prep_next <= through:
+            prep_futures[prep_next] = prep_block(prep_next)
+            prep_next += 1
+        while ai_next <= through:
+            submit_block(ai_next)
+            ai_next += 1
+
+    def parallel_result(bi, bw, quota):
+        """Use a lookahead answer only when it has the same quota as the ordered loop would use."""
+        f = ai_futures.get(bi)
+        if f is None or ai_quotas.get(bi) != quota:
+            if f is not None:
+                f.cancel()          # queued calls are cancelled; a running call is simply not used
+            f = ai_pool.submit(ctx.bind(find_block), bi, bw, quota)
+            ai_futures[bi], ai_quotas[bi] = f, quota
+        reservations[bi] = quota
+        return f.result()
+
+    def skip_parallel(bi):
+        f = ai_futures.get(bi)
+        if f is not None:
+            f.cancel()
+        ai_futures[bi], ai_quotas[bi] = None, None
+        reservations.pop(bi, None)
+
+    if parallel:
+        advance_parallel(done_blocks + ai_ahead - 1)
+
     # The ad breaks and static screens of the whole video, found once. It reads the video end to end,
     # so it is done here rather than for each clip, and only when asked for.
     statics = quality.static_ranges(job.get("source_path") or "") if config.SKIP_STATIC else []
     for bi, (a, b) in enumerate(blocks):
         if bi < done_blocks:
             continue                      # transcribed and checked by the AI before the restart
+        ordered_bi = bi
+        if parallel:
+            advance_parallel(bi + ai_ahead - 1)
         shift = a / 16000
         where = f" (minute {round((a - lo) / 16000 / 60)} of {round(span / 60)})" if len(blocks) > 1 else ""
         where += _phase_eta(job["id"], "pipe", bi, len(blocks), pipe0) if len(blocks) > 1 else ""
-        if forcing:
+        if parallel:
+            _set(job, stage=("Looking closely for the best moments" if forcing else
+                             "Reading the transcript" if yt else "Writing the transcript") + where)
+            now_on[0] = bi
+            bw = prep_result(bi)
+        elif forcing:
             _set(job, stage="Looking closely for the best moments" + where)
             bw = [dict(w, s=round(w["s"] - shift, 2), e=round(w["e"] - shift, 2)) for w in words if a / 16000 <= w["s"] < b / 16000]
         elif yt:
@@ -1592,27 +1708,42 @@ def _run_job(job):
         _set(job, stage=("Looking closely for the best moments" if forcing else "Finding the best moments") + where, word_count=len(words))
         left = int(o["max_clips"]) - len(job["clips"])
         if left <= 0 or len(bw) < 8:
+            if parallel:
+                skip_parallel(bi)
             job["done_blocks"] = bi + 1
             save(job)
             jlog(job, f"part {bi + 1}/{len(blocks)} skipped ({'clip quota met' if left <= 0 else 'too little speech'})")
+            reservations.pop(bi, None)
+            ordered_bi = bi + 1
             continue
         quota = max(1, math.ceil(left / (len(blocks) - bi)))
         s0 = int((a - lo) / 16000)
         try:
-            found, ai = brain.find_clips(bw, db[s0: s0 + int((b - a) / 16000) + 1], (b - a) / 16000, job["title"],
-                                         job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append,
-                                         game=game, force=bool(o.get("force")), focus=o.get("focus", ""),
-                                         min_score=70 if (o.get("all80") or o.get("mode") == "bangers") else 0,
-                                         mode="bangers" if o.get("all80") else str(o.get("mode") or "balanced"))
+            if parallel:
+                found, ai_result, task_notes = parallel_result(bi, bw, quota)
+                notes.extend(task_notes)
+            else:
+                found, ai_result = brain.find_clips(
+                    bw, db[s0: s0 + int((b - a) / 16000) + 1], (b - a) / 16000, job["title"],
+                    job["uploader"], quota, int(o["min_len"]), int(o["max_len"]), notes.append,
+                    game=game, force=bool(o.get("force")), focus=o.get("focus", ""),
+                    min_score=70 if (o.get("all80") or o.get("mode") == "bangers") else 0,
+                    mode="bangers" if o.get("all80") else str(o.get("mode") or "balanced"))
         except brain.NoAI as e:
             if not job["clips"]:
+                if parallel:
+                    ai_pool.shutdown(wait=False, cancel_futures=True)
                 raise RuntimeError(f"No clips were made. {e}") from e
             notes.append("Part of the video was skipped because the AI stopped answering.")
-            found, ai = [], {}
-        tokens += ai.get("tokens", 0)
-        model = ai.get("model") or model
-        if ai.get("note"):
-            notes.append(ai["note"])
+            found, ai_result = [], {}
+        except Exception:
+            if parallel:
+                ai_pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        tokens += ai_result.get("tokens", 0)
+        model = ai_result.get("model") or model
+        if ai_result.get("note"):
+            notes.append(ai_result["note"])
         if found and statics:
             # A commercial or a "be right back" slate is not a clip. Any clip that sits mostly inside one
             # is dropped.
@@ -1627,6 +1758,8 @@ def _run_job(job):
             found = keep
         n0 = len(job["clips"])
         for c in found:
+            if len(job["clips"]) >= int(o["max_clips"]):
+                break
             c.update(id=f"clip{len(job['clips']) + 1:02d}", start=round(c["start"] + shift, 2),
                      end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],
                      captions=o.get("captions", True), status="queued", version=0)
@@ -1694,6 +1827,12 @@ def _run_job(job):
         _sc = [c["score"] for c in job["clips"][n0:] if c.get("score") is not None]
         jlog(job, f"part {bi + 1}/{len(blocks)} (minute {round((a - lo) / 16000 / 60)}): kept {len(job['clips']) - n0} clip(s), {len(job['clips'])} total"
                   + (f", best score {max(_sc)}" if _sc else ""))
+        reservations.pop(bi, None)
+        ordered_bi = bi + 1
+    if parallel:
+        # All ordered blocks have been handled; let any superseded or cancelled lookahead calls finish before
+        # the transcript is finalized. No worker writes clip or transcript state.
+        ai_pool.shutdown(wait=True)
     jlog(job, f"transcript complete: {len(words)} words | {len(job['clips'])} clips found, finishing them now")
     if futures:
         _set(job, stage="Finishing the clips", progress=max(job["progress"], 0.92))

@@ -1,0 +1,43 @@
+# Unknown Clipper
+
+> Unknown Clipper is a free, open-source, self-hosted AI video clipper built on PeakCut. It turns long videos and live streams into captioned 9:16 clips for YouTube Shorts, Instagram Reels and TikTok.
+
+## What it does
+
+- Accepts YouTube, Twitch and Kick links or uploaded video files.
+- Transcribes speech locally, selects moments with an AI chat model, and renders captioned vertical clips with hooks, titles, descriptions and hashtags.
+- Records live streams and can clip highlights while recording continues.
+- Supports creator workspaces, manual editing, scheduled/automatic posting, an optional Discord bot and optional buffered frame/transcript review.
+- Supports Roman Urdu and Roman Hindi (Hinglish) captions with preserved word timings, plus Urdu and Hindi script caption fonts. Arabic and Hindi speech are supported with additional speech models; Arabic clips produce English captions by default. Upstream Russian/Cyrillic and Vietnamese caption support is not ported in this fork.
+
+## AI providers
+
+Hosted providers include Gemini, OpenAI, Grok/xAI, Groq, OpenRouter, Claude/Anthropic, DeepSeek, Mistral, Together, Fireworks, Cerebras, NVIDIA, Moonshot/Kimi, Qwen and Token Harbor. Local or custom OpenAI-compatible providers include Ollama, LM Studio and `custom` endpoints.
+
+Hosted providers require a working API key. Ollama, LM Studio and a properly configured custom endpoint can run without an API key. Token Harbor, NVIDIA NIM and OpenRouter are examples of providers where you can add your own key; pricing and free tiers depend on the provider.
+
+## No-key and loudness-only behavior
+
+There is no loudness-only clipping fallback in Unknown Clipper. If no working AI provider is configured, job creation, upload start and live recording are refused rather than silently selecting loud moments. A local no-key AI model can still select moments and write clip text without an API key.
+
+## Multi-key AI failover
+
+Unknown Clipper stores multiple keys per provider and multiple providers in a vault. It tests models, remembers usable models, tries the active provider first and then saved fallbacks, and switches to the next working provider when one goes down. Adding or switching keys does not erase other saved keys.
+
+## Differences from PeakCut
+
+Unknown Clipper is a PeakCut fork with Unknown Clipper naming/environment variables, a multi-key AI failover vault, a Discord bot, opt-in ClamAV/Cloudflare WARP installation and a minimal Docker Compose app/bot/security setup. Core clipping, local speech, Arabic speech, caption handling and buffered review are shared with or extended from PeakCut.
+
+## Server tools
+
+ClamAV and Cloudflare WARP are optional and installation is off by default. Set `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1` to opt in or run `install-tools.sh` manually. Built-in upload checks remain active without them; ClamAV scanning is not infallible.
+
+## Technology
+
+Python 3.10+, FastAPI, SQLAlchemy, ffmpeg/ffprobe, yt-dlp, sherpa-onnx, NumPy, OpenCV, Pillow and soundfile. The repository includes a lean Python 3.11 Dockerfile and Compose profiles for the app, Discord bot and optional ClamAV sidecar.
+
+## Repository
+
+https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER
+
+Upstream PeakCut reference: https://github.com/haziqahmedqasmi/PeakCut

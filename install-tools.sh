@@ -1,7 +1,7 @@
 #!/bin/bash
 # Download Unknown Clipper's server tools on a Debian/Ubuntu server: ClamAV 1.5.5 + Cloudflare WARP.
-# The server also does this by itself on the first start (studio/ensure_tools.py); run this by hand to
-# watch it happen, or on a server where the automatic download is switched off.
+# The server can do this at startup only when UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1
+# (studio/ensure_tools.py). Run this script by hand to watch the installation happen.
 #   sudo bash install-tools.sh
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive

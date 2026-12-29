@@ -207,7 +207,7 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
         return [], {"model": None, "tokens": 0, "note": "No speech in this part."}
     if not ai.ready():
         log("Clips: AI not configured")
-        return [], {"model": None, "tokens": 0, "note": "AI not configured"}
+        raise brain.NoAI(brain.NEED_KEY)
     duration = float(duration)
     min_len, max_len = int(min_len), int(max_len)
     max_clips = max(1, int(max_clips))

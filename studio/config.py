@@ -160,6 +160,12 @@ STATIC_MIN_SECONDS = float(env("UNKNOWN_CLIPPER_STATIC_MIN_SECONDS", "6"))
 LIVE_AI_TIMEOUT = float(env("UNKNOWN_CLIPPER_LIVE_AI_TIMEOUT", "45"))
 # Default timeout for AI calls on long videos (seconds). Set to 0 to use provider default.
 AI_TIMEOUT = float(env("UNKNOWN_CLIPPER_AI_TIMEOUT", "600"))
+# Long videos are split into parts. Their AI picking calls can overlap, while transcripts, clip IDs and saves stay
+# in video order. 1 keeps the old one-part-at-a-time behaviour; 3 is a reasonable default for network AI providers.
+try:
+    AI_AHEAD = max(1, min(8, int(env("UNKNOWN_CLIPPER_AI_AHEAD", "3") or "3")))
+except (TypeError, ValueError):
+    AI_AHEAD = 3
 # Ollama answers only as many questions at once as it has slots (OLLAMA_NUM_PARALLEL, 4 unless it was set otherwise).
 # On a live stream Unknown Clipper waits for one of those slots itself, and only while enough time would still be left for
 # the answer (an answer from a model on this machine takes 20 to 35 seconds). Ordinary videos never wait for a slot.
@@ -298,7 +304,7 @@ OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
 
 # The release people are told about: the What's new pop-up (web/index.html WN_VER is the same string), the bell
 # notice every account gets once, and the "new version" note an open page shows when it is older than this.
-RELEASE = "1.0"
+RELEASE = "1.1"
 RELEASE_NOTICE = env("UNKNOWN_CLIPPER_RELEASE_NOTICE", "1") == "1"
 
 # https served by Unknown Clipper itself, without a web server in front: both files set, and the site answers on https.
