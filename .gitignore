@@ -1,0 +1,16 @@
+.env
+bot/.env
+__pycache__/
+*.pyc
+data/
+*.log
+*.tar.gz
+yt_cookies.txt
+cookies.txt
+ai.json
+bot.json
+*.backup.*
+uploads/
+.DS_Store
+*.bak-*
+*.bak
