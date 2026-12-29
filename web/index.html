@@ -1977,7 +1977,7 @@ textarea.cpg-in{height:auto;padding:8px 12px;resize:vertical}.cpg-in:focus{borde
 .wn-hero h2{margin:12px 0 4px;font-size:26px;letter-spacing:-.02em}.wn-hero p{margin:0;font-size:14px;color:var(--dim)}
 .wn-x{position:absolute;right:14px;top:14px;width:34px;height:34px;border:0;border-radius:9px;background:transparent;color:var(--dim);display:grid;place-items:center;cursor:pointer;transition:background-color .15s ease}
 .wn-x:hover{background:rgba(0,0,0,.05)}.wn-x svg{width:17px;height:17px}
-.wn-body{overflow:auto;padding:18px 22px;scrollbar-width:thin}
+.wn-body{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:18px 22px;scrollbar-width:thin}
 .wn-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .wn-tile{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fff}
 .wn-ic{width:36px;height:36px;border-radius:10px;background:var(--brand-soft);color:var(--brand-deep);display:grid;place-items:center;flex:none}.wn-ic svg{width:18px;height:18px}
@@ -3269,14 +3269,22 @@ document.addEventListener("keydown", e => {      // the suggestion rows are not 
 /* ---------------------------------------------------------------- What's new
    The updates of this release: a card above the Home heading, the Updates page with all of them, and a pop-up shown
    once per release. Plain and formal. */
-const WN_VER = "1.0";                 // the same string as config.RELEASE on the server
-const WN_TITLE = "Your AI key";
+const WN_VER = "1.1";                 // the same string as config.RELEASE on the server
+const WN_TITLE = "Welcome to Unknown Clipper";
 // post: only shown to people who can post from Unknown Clipper yet
 const WN = [
-  {ic: "bolt", t: "A working AI key is needed", tag: "Important", d: "Without one Unknown Clipper makes no clips and records nothing. It no longer picks moments by sound."},
-  {ic: "sliders", t: "A simpler AI page", tag: "New", d: "Pick a service, paste your key and choose a model. For Gemini, only models your key can use are listed."},
-  {ic: "user", t: "More AI services", tag: "New", d: "DeepSeek, Mistral, Together, Kimi, Qwen, LM Studio and more. Get a key shows the free ones."},
-  {ic: "up", t: "Update from the dashboard", tag: "New", d: "Press Update now on the notice, or switch on automatic updates in Settings, Updates (off by default)."},
+  {ic: "warn", t: "A working AI key is needed", tag: "Important", d: "Without one Unknown Clipper makes no clips and records nothing. It no longer picks moments by sound — add a key on the AI page to start."},
+  {ic: "scissors", t: "A much better clipper", tag: "New", d: "Three passes: moments are scored, each one is cut like an editor on exact sentences, then an independent judge verifies it. The editor's score stays the clip's score, highlights must actually be spoken, and near-duplicates are removed."},
+  {ic: "clock", t: "Auto Schedule", tag: "New", d: "Turn it on and the AI picks the three best times of the day to post, up to 3 times a day. New clips fill the Schedule page for you — move or pause anything there at any time."},
+  {ic: "users", t: "Target audience options", tag: "New", d: "In Settings, Auto Schedule, choose who the times are for — US Eastern, Central, Mountain, Pacific, Alaska or Hawaii. Clips then land in your audience's morning, afternoon and evening, not by the server's clock."},
+  {ic: "discord", t: "UNKNOWN CLIPPER Discord bot", tag: "New", d: "Link Discord to your website account with /link, check /status for website up or down, users, jobs, AI and disk, start a job with /addjob, see /myjobs and /errors — and get automatic alerts when a job errors or the site goes down or comes back."},
+  {ic: "copy", t: "Many AI providers at once", tag: "New", d: "Save keys for several providers at the same time — switching provider never erases another provider's key. If one stops answering, Unknown Clipper switches to the next working one by itself. Status lights are re-checked every 30 minutes, and only models proven to work with your key are listed."},
+  {ic: "film", t: "10 new caption styles", tag: "New", d: "Spotlight Gold, Acid Pop, Pulse Clash, Porcelain Pill, Highlighter, Depth Titan, Ink Loop, Cyber Halo, Cover Issue and Cinema 24 — plus the classic styles, layouts and hook presets in the Styles tab."},
+  {ic: "radio", t: "Clip streams live", tag: "New", d: "Record Twitch, Kick and YouTube streams and clip them while they run or afterwards. Replays work too, from a link or your own video files."},
+  {ic: "chat", t: "More languages", tag: "New", d: "Pick the spoken language and the caption language for a video or a streamer — including Hinglish (Roman Urdu/Hindi), Urdu, Hindi, Spanish and more."},
+  {ic: "bolt", t: "Faster on very long videos", tag: "New", d: "Scoring and verification now run in parallel batches instead of one part at a time, so even 20-hour-plus streams finish far faster. Modes for every job: Balanced, More, and Bangers / Max 70+ for only clips scoring 70 and up."},
+  {ic: "shield", t: "Admin panel & Reports", tag: "New", d: "Admins get an overview of sign-ups, videos and AI use, plus Users and Feedback. The Reports tab lists every clip that failed to render, why it failed, and what to try next."},
+  {ic: "up", t: "One-click updates", tag: "New", d: "Settings, Updates looks for a new version on GitHub every minute. Press Update now, or switch on automatic updates and it installs itself while nothing is recording or being made. Your settings, keys, videos and clips are kept."},
 ];
 const wnList = () => WN.filter(x => !x.post || !postSoon());
 const WN_ART = {
@@ -3364,14 +3372,14 @@ function keepStarting(jobs) {        // after a refresh from the server: keep th
   }
   return jobs;
 }
-const updatesPage = () => `<div class="wn-page"><div class="wn-hero"><span class="wn-k">${esc(WN_TITLE)}</span><h2>What's new in Unknown Clipper</h2><p>The biggest changes, in one place.</p></div>
+const updatesPage = () => `<div class="wn-page"><div class="wn-hero"><span class="wn-k">${esc(WN_TITLE)}</span><h2>What's new in Unknown Clipper</h2><p>Everything inside Unknown Clipper, in one place — the better clipper, Auto Schedule, target-audience times, the Discord bot, multi-provider AI, caption styles, updates and admin Reports.</p></div>
   <div class="wn-grid">${updRows()}</div></div>`;
 function whatsNewOnce(force, after) {   // the pop-up, once per release; `after` runs once it is closed
   const then = () => after && after();
   if (!force) { try { if (localStorage.getItem("wn_seen") === WN_VER) return then(); } catch { return then(); } }
   const d = $("#formdlg"); if (d.open) return;
   d.innerHTML = `<form method="dialog" class="dlg wn-dlg"><div class="wn-hero"><span class="wn-k">${ic("bolt")}${esc(WN_TITLE)}</span><h2>What's new in Unknown Clipper</h2>
-      <p>Your clips, your look: ${wnList().length} big new things.</p><button class="wn-x" value="ok" aria-label="Close">${ic("x")}</button></div>
+      <p>An improved version of PeakCut — a better clipper, Auto Schedule, a Discord bot, many AI providers at once and much more. Scroll to see all ${wnList().length} things inside.</p><button class="wn-x" value="ok" aria-label="Close">${ic("x")}</button></div>
     <div class="wn-body"><div class="wn-grid">${updRows()}</div></div>
     <div class="dlg-foot wn-foot"><button class="btn ghost sm" value="see">See all on one page ${ic("arrowr")}</button><button class="btn primary" value="ok" autofocus>Got it</button></div></form>`;
   d.onclose = () => { if (d.open) return; const v = d.returnValue; d.innerHTML = ""; try { localStorage.setItem("wn_seen", WN_VER); } catch {}
