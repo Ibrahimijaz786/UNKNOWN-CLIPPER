@@ -191,7 +191,11 @@ def note_version(used_before: bool):
 
 
 def updated():
-    return dict(_updated) or None
+    if not _updated:
+        return None
+    shown = dict(_updated)
+    shown["version"] = display_version()   # people see the release version (1.0), not the commit
+    return shown
 
 
 def _git(*args, timeout=300) -> str:
@@ -223,11 +227,21 @@ def can_install():
 STEPS = (("Getting ready", 8), ("Waiting", 12), ("Downloading", 30), ("Installing", 55), ("Checking", 75), ("Restarting", 90))
 
 
+def display_version() -> str:
+    """The release version shown to a person: the VERSION file (1.0), not the commit hash this copy runs.
+    Update detection still compares commit hashes internally; this is only the displayed version."""
+    try:
+        v = (config.ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        v = ""
+    return v or (RUNNING or "")[:7]
+
+
 def state() -> dict:
     ok, why = can_install()
     return {"can": ok, "why": why, "auto": auto_on(), "doing": _inst["doing"], "error": _inst["error"],
             "percent": next((n for start, n in STEPS if _inst["doing"].startswith(start)), 0),
-            "version": (RUNNING or "")[:7]}
+            "version": display_version()}
 
 
 def _starts_ok():
