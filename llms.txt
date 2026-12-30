@@ -14,6 +14,12 @@
 - **MCP server (`mcp_server/`):** optional standalone FastMCP wrapper with `get_status`, `add_clip_job`, `list_jobs`, `get_job` and `export_clip_srt`; configure `UNKNOWN_CLIPPER_URL` and per-user `UNKNOWN_CLIPPER_MCP_TOKEN` (linked-Discord bot auth remains available). It exposes only owner-scoped clipper jobs/status and SRT exports, never AI keys or provider settings. See `mcp_server/README.md`.
 - Supports Roman Urdu and Roman Hindi (Hinglish) captions with preserved word timings, plus Urdu and Hindi script caption fonts. Arabic and Hindi speech are supported with additional speech models; Arabic clips produce English captions by default. Upstream Russian/Cyrillic and Vietnamese caption support is not ported in this fork.
 
+## PeakCut-style workflows
+
+- **Premiere Pro / DaVinci Resolve:** cut-aware Premiere xmeml XML and Resolve/Final Cut FCPXML exports, plus SRT captions, are downloaded for import into the editor. This is not a direct one-click application integration.
+- **Hands-free social auto-posting:** connected YouTube, Instagram and TikTok accounts can be posted to manually, on a schedule, or automatically as clips are made, with spacing and daily caps.
+- **Live rolling buffer:** live streams are recorded into a rolling buffer and highlights can be clipped while recording continues using transcript, loudness and chat activity.
+
 ## Connected apps and YouTube cookies
 
 Server developer-app setup and OAuth URL tests are admin-only under **Admin → Connected apps**. Normal users use **Settings → Connected apps** for **Connect** and their connected accounts, with their own **Disconnect** action; they do not see server setup or test controls.

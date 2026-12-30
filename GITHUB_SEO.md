@@ -2,9 +2,9 @@
 
 ## Suggested GitHub About description
 
-Self-hosted AI clipper: text editing, virality/hook/pacing scores, SRT/XML/FCPXML exports, MCP server, multi-key failover, Discord bot and Docker Compose.
+Self-hosted AI clipper with live rolling buffers, auto-posting, Premiere/DaVinci exports, AI scoring, MCP and multi-key failover.
 
-Character count: 154 (including spaces and punctuation). Keep the final description under GitHub's 160-character limit.
+Character count: 129 (including spaces and punctuation). Keep the final description under GitHub's 160-character limit.
 
 ## GitHub homepage
 
@@ -14,6 +14,7 @@ https://unknownclipping.dpdns.org
 
 - **Admin-only posting-app controls:** **Set up** and **Test** now live in **Admin → Connected apps**. Normal users see **Connect** and their connected accounts in **Settings → Connected apps**, with their own **Disconnect** action; server setup and test controls are not shown to them.
 - **YouTube JSON and TXT cookies:** **Settings → YouTube cookies** accepts extractor JSON arrays or `{"cookies":[...]}` objects and Netscape `cookies.txt`. JSON is converted privately to the per-user Netscape file used by yt-dlp; TXT support remains, and saved cookies stay private and take precedence over the server-wide fallback.
+- **PeakCut-style workflows:** Unknown Clipper also supports cut-aware XML exports for Premiere Pro/DaVinci Resolve (import the export into your editor), hands-free scheduled/automatic posting to connected YouTube, Instagram and TikTok accounts, and live rolling-buffer clipping.
 
 ## Recommended GitHub topics
 

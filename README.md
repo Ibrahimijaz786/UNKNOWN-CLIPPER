@@ -105,6 +105,14 @@ The PeakCut column describes the current [upstream PeakCut repository](https://g
 | MCP server (`mcp_server/`) | Optional standalone FastMCP wrapper for per-user clipper status, jobs and SRT export | Not listed in the current upstream README |
 | Docker Compose | Minimal app image with optional `bot`, `security`, and standalone `mcp` profiles | Upstream documents a Compose deployment with PostgreSQL and Caddy |
 
+### PeakCut-style workflows
+
+Unknown Clipper also supports these PeakCut-style workflows:
+
+- **Premiere Pro / DaVinci Resolve:** download cut-aware **xmeml XML** for Premiere Pro or **FCPXML** for DaVinci Resolve/Final Cut, plus SRT captions, and import them into your editor. This is an XML export/import workflow, not a direct one-click connection to either application.
+- **Hands-free social auto-posting:** connect YouTube, Instagram and TikTok accounts, then post finished clips by hand, on a schedule, or automatically as clips are made, with spacing and daily caps.
+- **Live rolling buffer:** record a stream into a rolling buffer and clip highlights while it runs, using transcript, loudness and chat activity.
+
 ## Choose your AI
 
 Unknown Clipper needs a chat model that can return JSON. The easiest setup is in the dashboard: open the AI page, choose a service, paste a key if required, press **Find models**, choose a model, then **Save and test**. Keys are stored in the data folder and are not shown again.
