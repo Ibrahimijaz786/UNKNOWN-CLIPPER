@@ -37,7 +37,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import ai, roman
+from . import ai, roman, virality
 
 # ---------------------------------------------------------------- language
 
@@ -126,7 +126,16 @@ _SCORE_SCHEMA = {
     "items": {"type": "OBJECT",
               "properties": {"id": {"type": "STRING"}, "score": {"type": "INTEGER"},
                              "m_start": {"type": "NUMBER"}, "m_end": {"type": "NUMBER"},
-                             "reason": {"type": "STRING"}},
+                             "reason": {"type": "STRING"},
+                             # Optional context breakdown: older models may omit these.
+                             "moment_type": {"type": "STRING"},
+                             "completeness_score": {"type": "INTEGER"},
+                             "standalone_score": {"type": "INTEGER"},
+                             "payoff_score": {"type": "INTEGER"},
+                             "emotion_score": {"type": "INTEGER"},
+                             "novelty_score": {"type": "INTEGER"},
+                             "hook_score": {"type": "INTEGER"},
+                             "pacing_score": {"type": "INTEGER"}},
               "required": ["id", "score", "m_start", "m_end", "reason"]},
 }
 
@@ -134,7 +143,14 @@ _VERIFY_SCHEMA = {
     "type": "ARRAY",
     "items": {"type": "OBJECT",
               "properties": {"id": {"type": "STRING"}, "approved": {"type": "BOOLEAN"},
-                             "score": {"type": "INTEGER"}, "reason": {"type": "STRING"}},
+                             "score": {"type": "INTEGER"}, "reason": {"type": "STRING"},
+                             "completeness_score": {"type": "INTEGER"},
+                             "standalone_score": {"type": "INTEGER"},
+                             "payoff_score": {"type": "INTEGER"},
+                             "emotion_score": {"type": "INTEGER"},
+                             "novelty_score": {"type": "INTEGER"},
+                             "hook_score": {"type": "INTEGER"},
+                             "pacing_score": {"type": "INTEGER"}},
               "required": ["id", "approved", "score", "reason"]},
 }
 
@@ -143,7 +159,47 @@ _SCORE_BANDS = """Score anchors (be honest, use the whole range; judge the momen
 70-79 = STRONG: clearly publishable - hook and payoff both land and it stands alone;
 55-69 = SOLID: publishable, but one element is ordinary (slow start, thinner payoff, needs a little context);
 40-54 = OKAY: thin, rambling or context-dependent; only worth it when nothing better exists;
-under 40 = WEAK: filler, intro, housekeeping, ads, dead air, or starting/ending mid-sentence or mid-thought."""
+under 40 = WEAK: filler, intro, housekeeping, ads, dead air, or starting/ending mid-sentence or mid-thought.
+Judge the moment in CONTEXT, not by exciting words or loudness: follow its arc (setup -> tension -> payoff ->
+reaction) across the whole window. A personal story with a real payoff, an argument with a winning rebuttal, a
+counterintuitive fact with a specific number, or a genuinely emotional beat can all beat shouting. Name the kind
+of moment (story, argument, surprising_fact, emotional, funny, fail, clutch, rage, shock, take, other) and, when
+you can, score the parts separately: hook (first 2 seconds), pacing, completeness (whole moment inside the clip,
+ends AFTER the payoff), standalone (understood with no earlier context), payoff (the reveal/punchline/result
+lands in-clip), emotion, novelty (surprising or new). A moment that starts mid-thought, ends before its payoff,
+only repeats something said earlier, or needs the hook to promise what never happens is weak however loud it is."""
+
+# Words too common to tell two different moments apart when comparing transcripts.
+_REPEAT_STOP = set("the of and a an to in is was were are be been it its this that with for on as at by from or not no yes you i we they he she his her their our your my me him them us what when where who why how all any some more most other very just like really".split())
+
+
+def _breakdown_of(raw, fallback):
+    """The supplied context scores from an AI answer, cleaned; {} when none were supplied."""
+    out = {}
+    for key in ("hook_score", "pacing_score") + virality.BREAKDOWN_FIELDS:
+        if isinstance(raw, dict) and key in raw:
+            out[key] = virality._score(raw.get(key), fallback)
+    return out
+
+
+def _composite_or(raw, fallback):
+    """(score, breakdown): the weighted composite when the AI supplied at least three breakdown
+    scores (missing parts count at the fallback), else the AI's own overall score."""
+    breakdown = _breakdown_of(raw, fallback)
+    if len(breakdown) >= 3:
+        full = {key: breakdown.get(key, fallback) for key in virality.BREAKDOWN_WEIGHTS}
+        return virality.composite(full), breakdown
+    return fallback, breakdown
+
+
+def _content_tokens(words):
+    """Distinctive words of a clip's transcript, for telling a repeated moment from a different one."""
+    out = set()
+    for w in words or []:
+        tok = re.sub(r"[^a-z0-9]", "", str(w.get("w") or "").lower())
+        if len(tok) > 3 and tok not in _REPEAT_STOP:
+            out.add(tok)
+    return out
 
 
 def _fit_highlights(clip_words, proposed):
@@ -185,11 +241,17 @@ def _text_tokens(c):
 
 
 def _same_moment(a, b):
-    """Two cuts of the same moment: overlapping time, or near-identical hook/title words."""
+    """Two cuts of the same moment: overlapping time, near-identical hook/title words, or (when
+    both carry their transcript token set) mostly the same spoken words. The transcript check
+    catches the repeat that time overlap and titles miss: the same story, punchline or fact told
+    again later in the video with different words on screen."""
     if _overlap_ratio(a["start"], a["end"], b) > 0.25:
         return True
     ta, tb = _text_tokens(a), _text_tokens(b)
-    return bool(ta and tb and len(ta & tb) >= 0.8 * min(len(ta), len(tb)))
+    if ta and tb and len(ta & tb) >= 0.8 * min(len(ta), len(tb)):
+        return True
+    wa, wb = a.get("_tokens"), b.get("_tokens")
+    return bool(wa and wb and len(wa & wb) >= 0.7 * min(len(wa), len(wb)))
 
 
 # ---------------------------------------------------------------- main entry
@@ -277,7 +339,13 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
                 "Judge by: would the first 2 seconds stop a cold viewer? Is there a clear payoff inside the "
                 "window? Does it stand alone with no earlier context? Surprise, conflict, emotion, humour, "
                 "a big claim or number beat filler. (LOUD) lines are evidence something happened, not "
-                "quality by themselves.\n" + _SCORE_BANDS + f"\n\n{body}")
+                "quality by themselves.\n"
+                "Also judge each best moment IN CONTEXT: name its moment_type (story, argument, "
+                "surprising_fact, emotional, funny, fail, clutch, rage, shock, take, other) and score its "
+                "hook, pacing, completeness, standalone, payoff, emotion and novelty separately (0-100 each) "
+                "when you can: a moment that starts mid-thought, ends before its payoff, or only repeats "
+                "something from an earlier window must score low however exciting its words are.\n"
+                + _SCORE_BANDS + f"\n\n{body}")
 
     scored = {}
     BATCH = 6
@@ -305,10 +373,14 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
         for c in brain._items(out):
             w = by_id.get(str(c.get("id") or ""))
             if w is not None:
-                scored[w["id"]] = {"score": max(0, min(100, int(num(c.get("score"))))),
+                overall = max(0, min(100, int(num(c.get("score")))))
+                win_score, breakdown = _composite_or(c, overall)
+                scored[w["id"]] = {"score": win_score,
                                    "m_start": num(c.get("m_start"), w["start"]),
                                    "m_end": num(c.get("m_end"), w["end"]),
-                                   "reason": str(c.get("reason", ""))[:120]}
+                                   "reason": str(c.get("reason", ""))[:120],
+                                   "moment_type": virality._enum(c.get("moment_type"), virality.MOMENT_TYPES),
+                                   "breakdown": breakdown}
     if batches and scored_batches == 0:
         # Every scoring attempt failed (AI down, refused, out of credit on every provider): scoring
         # nothing and quietly keeping 0 clips made jobs look finished at a handful of clips. Fail the
@@ -362,6 +434,17 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
                 f"- The AI's best guess for this window's moment was {w['m_start']:.0f}-{w['m_end']:.0f}s "
                 f"(score {w['score']}). Trust it or improve it; stay inside the window plus its context lines.\n"
                 + _SCORE_BANDS + "\n"
+                "- Judge the moment in context (the lines before/after are there so you can tell where it really "
+                "begins and ends): follow its whole arc - setup, tension, payoff/reveal, first reaction - and cut "
+                "out that whole arc, nothing less. A clip that needs the context lines to make sense is cut wrong; "
+                "widen it or drop it. Two moments that tell the same story, land the same punchline or repeat the "
+                "same fact are ONE moment: return only the stronger telling. Name each clip's moment_type (story, "
+                "argument, surprising_fact, emotional, funny, fail, clutch, rage, shock, take, other) and its "
+                "opening_hook_type (question, bold_claim, mystery, result_first, relatable, shock, direct_quote, "
+                "none), and score completeness, standalone, payoff, emotion and novelty (0-100) alongside the "
+                "overall score: the opening 2 seconds must earn the watch - stakes, a bold or surprising claim, a "
+                "specific number, a question the clip answers, or the result shown first - never an intro or "
+                "greeting.\n"
                 f"- Return at most {'three' if min_score else 'two'} genuinely different moments from this window, or [] if nothing in it "
                 "clears the bar" + (" (this run asks for the best there is, so return the best moment anyway).\n" if force else ".\n")
                 + (f"- Score honestly on the scale above and return the best moments you find either way: this run only KEEPS clips whose final score reaches {int(min_score)}, decided after a second check.\n" if min_score else "")
@@ -400,6 +483,7 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
             inside = [x for x in words if s - 0.5 <= x["s"] <= e + 0.5]
             clip["highlight_words"] = _fit_highlights(inside, c.get("highlight_words"))
             clip["window_score"] = w["score"]
+            clip["_tokens"] = _content_tokens(inside)   # repeat detection; popped before clip is kept
             got.append(clip)
         return got
 
@@ -536,6 +620,7 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
         if any(_same_moment(c, o) for o in final):
             continue
         c.pop("window_score", None)
+        c.pop("_tokens", None)
         final.append(c)
     final.sort(key=lambda c: c["start"])
 

@@ -17,6 +17,7 @@
       .studio-actions{display:flex;gap:5px;flex-wrap:wrap}.studio-actions .btn{font-size:11px;min-height:28px;padding:3px 8px}.studio-status{font-size:11px;color:var(--dim)}
       .studio-viral{display:flex;gap:5px;flex-wrap:wrap;align-items:center}.studio-viral .pill{font-size:10px;padding:2px 7px}.studio-reason{font-size:11px;color:var(--dim);line-height:1.4;margin:0}
       .pill.viral{background:#FFF0D9;color:#8A4B00}.clip-foot .studio-export{font-size:10px;padding:0 6px;min-height:28px}
+      .studio-broll{display:flex;flex-direction:column;gap:5px}.studio-broll-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px}.studio-broll-main{flex:1;min-width:140px;font-size:11.5px;line-height:1.35}.studio-broll-row .pill.bad{background:var(--bad-soft);color:var(--bad)}
       @media(max-width:600px){.studio-words{max-height:140px}.studio-edit{padding:8px}}
     `;
     document.head.appendChild(style);
@@ -121,13 +122,32 @@
     const hook = Number.isFinite(Number(c.hook_score)) ? Number(c.hook_score) : viral;
     const pacing = Number.isFinite(Number(c.pacing_score)) ? Number(c.pacing_score) : viral;
     const reason = c.virality_reason || c.reason || "No virality reason is available for this older clip.";
+    const breakdown = [["Hook",c.hook_score],["Pacing",c.pacing_score],["Complete",c.completeness_score],["Standalone",c.standalone_score],["Payoff",c.payoff_score],["Emotion",c.emotion_score],["Novelty",c.novelty_score]].filter(([,v]) => Number.isFinite(Number(v)));
+    const suggestions = Array.isArray(c.broll) ? c.broll : [];
+    const approvedCount = suggestions.filter(s => s.status === "approved" || s.status === "applied").length;
+    const typeLabel = t => ({broll_image:"B-roll image",broll_video:"B-roll video",zoom:"Zoom",emphasis:"Emphasis",transition:"Transition"})[t] || t;
+    const brollRows = suggestions.map(s => `<div class="studio-broll-row">
+      <button type="button" class="studio-time" data-studio-time="${Number(s.start) || 0}" title="Play from ${timeText(s.start)}">${timeText(s.start)}–${timeText(s.end)}</button>
+      <span class="studio-broll-main"><b>${escapeHtml(typeLabel(s.type))}</b> ${escapeHtml(s.label || s.query || "")}${s.query && s.label && s.query !== s.label ? ` <span class="studio-reason">(${escapeHtml(s.query)})</span>` : ""}<br><span class="studio-reason">${escapeHtml(s.reason || "")}</span></span>
+      <span class="pill ${s.status === "approved" ? "ok" : s.status === "rejected" ? "bad" : ""}">${escapeHtml(s.status || "pending")}</span>
+      ${s.status !== "approved" && s.status !== "applied" ? `<button type="button" class="btn sm ghost" data-studio-broll="approve:${escapeHtml(s.id)}">Approve</button>` : ""}
+      ${s.status !== "rejected" ? `<button type="button" class="btn sm ghost" data-studio-broll="reject:${escapeHtml(s.id)}">Reject</button>` : ""}
+      ${String(s.type || "").startsWith("broll_") ? (s.has_media ? `<span class="studio-reason">media ✓</span>` : `<label class="btn sm ghost">Attach<input type="file" accept="image/*,video/*" hidden data-broll-file="${escapeHtml(s.id)}"></label>`) : ""}
+    </div>`).join("");
     const words = Array.isArray(c.caption_words) ? c.caption_words : [];
     const transcript = words.length ? `<div class="studio-words">${words.map((w,i) => `<span class="studio-word-group"><button type="button" class="studio-word${wordCut(w,state.cuts) ? " cut" : ""}" data-studio-word="${i}" title="Click to cut; Shift-click to cut a phrase">${escapeHtml(w.w)}</button><button type="button" class="studio-time" data-studio-time="${Number(w.s) || 0}" title="Play from ${timeText(w.s)}">${timeText(w.s)}</button></span>`).join("")}</div>` : `<p class="studio-reason">${state.loading ? "Loading word timings…" : "No word timings are kept for this clip."}</p>`;
     const dirty = state.dirty ? " · unsaved cuts" : "";
     const editState = c.edit_status === "rendering" || c.edit_status === "queued" ? " · Edited video is rendering…" : c.edit_status === "error" ? ` · ${c.edit_error || "Edit failed; the raw clip is still available."}` : dirty;
     box.innerHTML = `
-      <div class="studio-viral"><span class="pill viral">Viral ${viral}/100</span><span class="pill">Hook ${hook}</span><span class="pill">Pacing ${pacing}</span></div>
+      <div class="studio-viral"><span class="pill viral">Viral ${viral}/100</span>${breakdown.map(([k,v]) => `<span class="pill" title="${escapeHtml(k)} score">${escapeHtml(k)} ${Number(v)}</span>`).join("")}${c.moment_type ? `<span class="pill">${escapeHtml(String(c.moment_type).replaceAll("_", " "))}</span>` : ""}</div>
       <p class="studio-reason">${escapeHtml(reason)}</p>
+      <div class="studio-edit-head"><b>B-roll &amp; visual storytelling</b><span>${approvedCount} approved</span></div>
+      <p class="studio-help">Ideas only: nothing is inserted until you approve it, then re-render. Zooms and transitions need no extra media; attach a picture or short video to a B-roll idea to show it there.</p>
+      ${brollRows ? `<div class="studio-broll">${brollRows}</div>` : `<p class="studio-reason">No suggestions yet.</p>`}
+      <div class="studio-actions">
+        <button type="button" class="btn sm ghost" data-studio-act="broll-suggest">Suggest B-roll</button>
+        <button type="button" class="btn sm primary" data-studio-act="broll-apply" ${approvedCount ? "" : "disabled"}>Re-render with approved</button>
+      </div>
       <div class="studio-edit-head"><b>Text edit</b><span>${state.cuts.length} cut${state.cuts.length === 1 ? "" : "s"}${escapeHtml(editState)}</span></div>
       <p class="studio-help">Click a word to strike it through; Shift-click another word to cut the whole phrase. Click a timestamp to play there. Cuts are reversible and the raw clip stays unchanged.</p>
       ${transcript}
@@ -174,6 +194,19 @@
       toggleWord(j,c,stateFor(j,c),Number(word.dataset.studioWord),event.shiftKey);
       return;
     }
+    const brollButton = event.target.closest?.("[data-studio-broll]");
+    if (brollButton) {
+      const [j,c] = current(); if (!j || !c) return;
+      const [verb, sid] = (brollButton.dataset.studioBroll || "").split(":");
+      brollButton.disabled = true;
+      try {
+        const result = await request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/broll/${encodeURIComponent(sid)}`, "PUT", {status: verb === "approve" ? "approved" : "rejected"});
+        updateClip(j,c,result); draw(j,c);
+        if (typeof toast === "function") toast(verb === "approve" ? "Approved. It will be drawn on the next render." : "Suggestion rejected.", "ok");
+      } catch (error) { if (typeof toast === "function") toast(error.message,"bad"); }
+      finally { brollButton.disabled = false; }
+      return;
+    }
     const button = event.target.closest?.("[data-studio-act]");
     if (!button) return;
     const [j,c] = current(); if (!j || !c) return;
@@ -190,10 +223,32 @@
       } else if (action === "rescore") {
         const result = await request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/virality`, "POST", {});
         updateClip(j,c,result); if (typeof toast === "function") toast("Virality breakdown updated.", "ok");
+      } else if (action === "broll-suggest") {
+        const result = await request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/broll`, "POST", {source:"auto"});
+        updateClip(j,c,result); if (typeof toast === "function") toast("B-roll ideas are ready. Nothing is inserted until you approve.", "ok");
+      } else if (action === "broll-apply") {
+        const result = await request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/render`, "POST", {});
+        updateClip(j,c,result); if (typeof toast === "function") toast("Re-rendering with the approved B-roll…", "ok"); if (typeof tick === "function") tick();
       }
       draw(j,c);
     } catch (error) { if (typeof toast === "function") toast(error.message,"bad"); }
     finally { button.disabled = false; }
+  });
+
+  document.addEventListener("change", async event => {
+    const input = event.target.closest?.("[data-broll-file]");
+    if (!input || !input.files?.[0]) return;
+    const [j,c] = current(); if (!j || !c) return;
+    const form = new FormData();
+    form.append("file", input.files[0]);
+    try {
+      const response = await fetch(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/broll/${encodeURIComponent(input.dataset.brollFile)}/file`, {method:"POST", credentials:"same-origin", body:form});
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || data.message || `Upload failed (${response.status})`);
+      updateClip(j,c,data); draw(j,c);
+      if (typeof toast === "function") toast("B-roll media attached.", "ok");
+    } catch (error) { if (typeof toast === "function") toast(error.message,"bad"); }
+    finally { input.value = ""; }
   });
 
   window.StudioEdit = {draw};

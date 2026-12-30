@@ -244,7 +244,7 @@ def updated():
     if not _updated:
         return None
     shown = dict(_updated)
-    shown["version"] = display_version()   # people see the release version (1.2), not the commit
+    shown["version"] = display_version()   # people see the release version (1.3), not the commit
     return shown
 
 
@@ -286,7 +286,7 @@ STEPS = (("Getting ready", 8), ("Waiting", 12), ("Backing up", 18), ("Downloadin
 
 
 def display_version() -> str:
-    """The release version shown to a person: the VERSION file (1.2), not the commit hash this copy runs.
+    """The release version shown to a person: the VERSION file (1.3), not the commit hash this copy runs.
     Update detection still compares commit hashes internally; this is only the displayed version."""
     try:
         v = (config.ROOT / "VERSION").read_text(encoding="utf-8").strip()

@@ -2,9 +2,9 @@
 
 ## Suggested GitHub About description
 
-Self-hosted AI clipper with live rolling buffers, auto-posting, Premiere/DaVinci exports, AI scoring, MCP and multi-key failover.
+Self-hosted AI clipper with context-aware viral scoring, approved B-roll, live buffers, auto-posting, Premiere/DaVinci exports, MCP and multi-key failover.
 
-Character count: 129 (including spaces and punctuation). Keep the final description under GitHub's 160-character limit.
+Character count: 155 (including spaces and punctuation). Keep the final description under GitHub's 160-character limit.
 
 ## GitHub homepage
 
@@ -12,6 +12,9 @@ https://unknownclipping.dpdns.org
 
 ## Latest feature update
 
+- **v1.3 — context-aware viral scoring:** the clip scout now judges each moment in context (story, argument, surprising fact, emotional beat) across its whole arc and scores hook, pacing, completeness, standalone, payoff, emotion and novelty separately; the clip score is the weighted composite of that breakdown, incomplete or merely repetitive moments score down, and repeated tellings are filtered by transcript similarity as well as time overlap.
+- **v1.3 — B-roll & visual storytelling with approval:** the Studio's **Suggest B-roll** proposes contextual zooms, emphasis punch-ins, transitions and B-roll image/video ideas with search queries. Nothing is inserted until the owner approves an idea (attaching their own media for B-roll) and re-renders.
+- **v1.3 — per-provider AI model routing:** models are dispatched as (provider, model) pairs, so the same model id saved under two services always uses that service's own key; the AI page's model map flags duplicate model names and incomplete setups.
 - **Admin-only posting-app controls:** **Set up** and **Test** now live in **Admin → Connected apps**. Normal users see **Connect** and their connected accounts in **Settings → Connected apps**, with their own **Disconnect** action; server setup and test controls are not shown to them.
 - **YouTube JSON and TXT cookies:** **Settings → YouTube cookies** accepts extractor JSON arrays or `{"cookies":[...]}` objects and Netscape `cookies.txt`. JSON is converted privately to the per-user Netscape file used by yt-dlp; TXT support remains, and saved cookies stay private and take precedence over the server-wide fallback.
 - **PeakCut-style workflows:** Unknown Clipper also supports cut-aware XML exports for Premiere Pro/DaVinci Resolve (import the export into your editor), hands-free scheduled/automatic posting to connected YouTube, Instagram and TikTok accounts, and live rolling-buffer clipping.
@@ -22,7 +25,7 @@ https://unknownclipping.dpdns.org
 ## Recommended GitHub topics
 
 ```text
-video-clipper, ai-shorts, self-hosted, yt-dlp, ffmpeg, twitch-clips, youtube-shorts, peakcut, roman-urdu, discord-bot, ai-video, video-editing, premiere-pro, davinci-resolve, mcp, mcp-server, docker, fastapi, sherpa-onnx, open-source
+video-clipper, ai-shorts, self-hosted, yt-dlp, ffmpeg, twitch-clips, youtube-shorts, peakcut, roman-urdu, discord-bot, ai-video, video-editing, premiere-pro, davinci-resolve, mcp, mcp-server, docker, b-roll, sherpa-onnx, open-source
 ```
 
 Add or remove topics to match the repository's actual feature set; do not add topics that imply a hosted service or a loudness-only fallback.
@@ -35,7 +38,7 @@ Add or remove topics to match the repository's actual feature set; do not add to
 
 I built Unknown Clipper, a free and open-source PeakCut fork for turning long YouTube, Twitch and Kick videos or live streams into captioned 9:16 clips.
 
-It includes a multi-key AI provider vault with automatic failover, Urdu-script and Roman Urdu/Hinglish caption support (native Urdu speech recognition is not included), Arabic and Hindi speech recognition, custom clip-selection guidance, optional CUDA/QSV hardware paths, no automatic watermark, an optional Discord bot, and a lean Dockerfile with Compose profiles for the app, bot and optional ClamAV sidecar.
+It includes a multi-key AI provider vault with automatic failover, context-aware viral scoring (the AI follows the whole moment — story, argument, surprising fact, emotional beat — and scores completeness, payoff and more, not just loud words), owner-approved B-roll/zoom suggestions in the Studio, Urdu-script and Roman Urdu/Hinglish caption support (native Urdu speech recognition is not included), Arabic and Hindi speech recognition, custom clip-selection guidance, optional CUDA/QSV hardware paths, no automatic watermark, an optional Discord bot, and a lean Dockerfile with Compose profiles for the app, bot and optional ClamAV sidecar.
 
 Hosted AI providers need your own API key. Ollama, LM Studio and custom OpenAI-compatible endpoints can run without one. There is no loudness-only fallback: without a working AI provider, clips are not made. Self-hosted processing still has active-job/resource limits and configurable account policies; it is not automatically unlimited.
 
@@ -45,7 +48,7 @@ ClamAV and Cloudflare WARP are optional and off by default. Please follow the su
 
 ## AlternativeTo listing blurb
 
-Unknown Clipper is a free, open-source, self-hosted alternative to hosted AI clipping tools. Paste a YouTube, Twitch or Kick link or upload a video to generate captioned vertical clips with AI-selected moments, hooks and metadata. It supports multiple AI keys and automatic provider failover, Urdu-script and Roman Urdu/Hinglish captions (native Urdu speech recognition is not included), Arabic and Hindi speech recognition, custom clip-selection guidance, optional CUDA/QSV hardware paths, no automatic watermark, live-stream clipping and an optional Discord bot. Run it with Python/ffmpeg or Docker Compose. Hosted AI providers require your own API key; local Ollama, LM Studio and custom endpoints can be used without one. Self-hosted processing still has configurable limits. ClamAV and Cloudflare WARP are optional, not required.
+Unknown Clipper is a free, open-source, self-hosted alternative to hosted AI clipping tools. Paste a YouTube, Twitch or Kick link or upload a video to generate captioned vertical clips with AI-selected moments, hooks and metadata. Moments are scored in context — story, argument, surprising fact and emotional beats, each with completeness/payoff-aware scoring that filters repetitive or incomplete clips — and the Studio can suggest B-roll, zooms and transitions that are only inserted after your approval. It supports multiple AI keys and automatic provider failover, Urdu-script and Roman Urdu/Hinglish captions (native Urdu speech recognition is not included), Arabic and Hindi speech recognition, custom clip-selection guidance, optional CUDA/QSV hardware paths, no automatic watermark, live-stream clipping and an optional Discord bot. Run it with Python/ffmpeg or Docker Compose. Hosted AI providers require your own API key; local Ollama, LM Studio and custom endpoints can be used without one. Self-hosted processing still has configurable limits. ClamAV and Cloudflare WARP are optional, not required.
 
 ## Manual publishing steps
 

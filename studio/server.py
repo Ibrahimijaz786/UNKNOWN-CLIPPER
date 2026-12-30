@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from . import admin as admins, botlink
 from . import campaigns, discover, rising
 from . import account, load, shortcut, updates
-from . import (accounts, ai, alerts, auth, brain, clipping, config, creators, ctx, db, editing, ensure_tools, exports, jobs, live, mcp_auth, media, posting,
+from . import (accounts, ai, alerts, auth, brain, broll, clipping, config, creators, ctx, db, editing, ensure_tools, exports, jobs, live, mcp_auth, media, posting,
                profiles, render, safe, server_tools, templates, transcribe, usage, virality)
 
 from . import tools as _tools  # noqa: E402
@@ -1488,6 +1488,78 @@ def clip_edit(jid: str, cid: str, body: dict = Body(...)):
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
     return jobs.public(_job_or_404(jid))
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/broll")
+def clip_broll_suggest(jid: str, cid: str, body: dict = Body(...)):
+    """Propose B-roll/zooms for one clip. Stored as pending: nothing is drawn
+    into any render until the owner approves a suggestion (see below)."""
+    job, clip = _clip_or_404(jid, cid)
+    _throttle("clipbroll:" + ctx.uid(), 12, 600, "That's a lot of B-roll ideas in a short time. Wait a few minutes.")
+    mode = str(body.get("source") or "auto").lower()
+    words = editing.caption_words(job, clip)
+    try:
+        fresh = broll.suggest(clip, words, mode=mode)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    clip["broll"] = broll.merge_suggestions(clip.get("broll") or [], fresh)
+    jobs.save(job)
+    jobs.write_clip_sidecar(job, clip)
+    return jobs.public(job)
+
+
+@app.put("/api/jobs/{jid}/clips/{cid}/broll/{sid}")
+def clip_broll_update(jid: str, cid: str, sid: str, body: dict = Body(...)):
+    """Approve/reject a suggestion, or attach media already on this server
+    (inside the job folder or Unknown Clipper's data folder)."""
+    job, clip = _clip_or_404(jid, cid)
+    _throttle("clipbrollset:" + ctx.uid(), 60, 600)
+    try:
+        if "status" in body:
+            broll.set_status(clip, sid, body.get("status"))
+        if "path" in body:
+            raw = str(body.get("path") or "").strip()
+            if raw:
+                candidate = Path(raw).resolve()
+                roots = [Path(job["dir"]).resolve(), config.DATA_DIR.resolve()]
+                if not any(candidate == r or r in candidate.parents for r in roots):
+                    raise ValueError("That file is outside this clip's folders.")
+                if not candidate.is_file():
+                    raise ValueError("That file is not there any more.")
+                raw = str(candidate)
+            broll.attach_media(clip, sid, raw)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    jobs.save(job)
+    jobs.write_clip_sidecar(job, clip)
+    return jobs.public(job)
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/broll/{sid}/file")
+async def clip_broll_file(jid: str, cid: str, sid: str, file: UploadFile = File(...)):
+    """Upload the picture/video one B-roll suggestion will show. Saved inside
+    the job folder; the clip is not re-rendered until asked."""
+    job, clip = _clip_or_404(jid, cid)
+    _throttle("clipbrollfile:" + ctx.uid(), 20, 600)
+    if not broll.find_suggestion(clip, sid):
+        raise HTTPException(404, "No such B-roll suggestion on this clip")
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in broll.MEDIA_EXTS + (".jpeg",):
+        raise HTTPException(400, "Use a picture (PNG/JPG/WebP/GIF) or a short video (MP4/WebM/MOV).")
+    data = await file.read()
+    if len(data) > 26 * 1024 * 1024:
+        raise HTTPException(413, "That file is too big (25 MB at most).")
+    folder = Path(job["dir"]) / "broll"
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / f"{sid}{ext}"
+    dest.write_bytes(data)
+    try:
+        broll.attach_media(clip, sid, str(dest))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    jobs.save(job)
+    jobs.write_clip_sidecar(job, clip)
+    return jobs.public(job)
 
 
 @app.post("/api/jobs/{jid}/clips/{cid}/virality")

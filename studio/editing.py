@@ -203,7 +203,7 @@ def _render_from_source(job, clip, segments, temporary):
     failure after this point is reported to the caller: silently trimming the
     old MP4 would leave removed words visible in its burned-in captions.
     """
-    from . import media, render
+    from . import broll, media, render
 
     src = Path(clip["src"]) if clip.get("src") else Path(job.get("source_path") or "")
     if not src.is_file() or "render_extras" not in clip:
@@ -237,6 +237,9 @@ def _render_from_source(job, clip, segments, temporary):
                 segment_clip = dict(clip, start=start, end=end,
                                     hook=clip.get("render_hook", clip.get("hook") or ""),
                                     script=clip.get("render_script", ""), cap_lang=clip.get("render_cap_lang", ""))
+                # B-roll times are clip-local: re-base them onto this kept segment.
+                if isinstance(clip.get("broll"), list):
+                    segment_clip["broll"] = broll.shift_for_segment(clip["broll"], a, b)
                 name = f"{clip['id']}.segment{i}"
                 out = render.render_clip(src, folder, name, segment_clip, segment_words,
                                          int(width), int(height), extras=clip.get("render_extras") or {})

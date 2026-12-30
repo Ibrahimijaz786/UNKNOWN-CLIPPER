@@ -3250,7 +3250,7 @@ document.addEventListener("keydown", e => {      // the suggestion rows are not 
 /* ---------------------------------------------------------------- What's new
    The updates of this release: a card above the Home heading, the Updates page with all of them, and a pop-up shown
    once per release. Plain and formal. */
-const WN_VER = "1.2";                 // the same string as config.RELEASE on the server
+const WN_VER = "1.3";                 // the same string as config.RELEASE on the server
 const WN_TITLE = "Welcome to Unknown Clipper";
 // post: only shown to people who can post from Unknown Clipper yet
 const WN = [
@@ -3274,6 +3274,9 @@ const WN = [
   {ic: "cog", v: "1.2", t: "Server tools, managed by admins", tag: "New", d: "Admins can check, install and remove ClamAV and Cloudflare WARP, and switch the upload virus scan on or off — from Admin → Server tools, no terminal needed."},
   {ic: "sliders", v: "1.2", t: "Edit clips by the word in Studio", tag: "New", d: "Remove or restore cuts on the original clip's timeline — the original render is never overwritten — then export the finished edit with its captions (SRT, XML or MP4) for your editor."},
   {ic: "chart", v: "1.2", t: "A virality score on every clip", tag: "New", d: "Clips now carry a Viral score out of 100 next to their star rating, so likely hits stand out before posting. Clips made by hand can be scored on request too."},
+  {ic: "chart", v: "1.3", t: "Viral scores now judge the whole moment", tag: "New", d: "The AI follows each moment's arc — story, argument, surprising fact or emotional beat — and scores hook, pacing, completeness, standalone, payoff, emotion and novelty separately. Your clip's score is the weighted mix of that breakdown, so clips that start mid-thought, end before the payoff, or repeat an earlier telling score down. See the full breakdown in the Studio."},
+  {ic: "film", v: "1.3", t: "B-roll ideas, approved by you first", tag: "New", d: "In the Studio, Suggest B-roll proposes contextual zooms, emphasis punch-ins, transitions and B-roll pictures or videos (with search ideas) where the picture should change. Nothing is inserted until you approve it — attach your own media to a B-roll idea, approve, and re-render."},
+  {ic: "plug", v: "1.3", t: "AI models routed to the right provider", tag: "New", d: "The same model saved under two AI services (for example on Ollama and LM Studio) now always uses that service's own key, and the AI page reports a model map that flags duplicate model names and incomplete setups before they can misroute a call."},
 ];
 const wnList = () => WN.filter(x => !x.post || !postSoon());
 const wnNum = v => String(v || "").split(".").map(x => parseInt(x, 10) || 0);

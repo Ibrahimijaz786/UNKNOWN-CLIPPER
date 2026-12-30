@@ -223,6 +223,10 @@ def public(job) -> dict:
         if c.get("status") == "dropped":
             continue
         item = {k: v for k, v in c.items() if k not in ("src", "fixed_words", "fixed_for", "heard", "trans_words", "trans_for", "edit_words", "render_extras", "render_script", "render_cap_lang", "render_hook")}
+        if isinstance(item.get("broll"), list):
+            # B-roll media paths are server paths: the page only needs to know media is attached.
+            item["broll"] = [{k: v for k, v in s.items() if k != "path"} | {"has_media": bool(s.get("path"))}
+                             if isinstance(s, dict) else s for s in item["broll"]]
         # Older job files get the same safe virality defaults without a migration or an AI call.
         item.update(virality.with_defaults(item))
         # New renders carry clip-local words. Older clips are fetched once by
@@ -569,6 +573,8 @@ def _tags(v) -> list:
 CLIP_SIDECAR_FIELDS = (
     "title", "description", "hashtags", "hook", "start", "end", "score", "status", "stage", "error", "version",
     "virality_score", "hook_score", "pacing_score", "reason", "virality_reason", "virality_source",
+    "completeness_score", "standalone_score", "payoff_score", "emotion_score", "novelty_score",
+    "moment_type", "opening_hook_type", "verified_score", "tier", "recommended",
     "edit_cuts", "edit_segments", "edited_file", "edited_cover", "edit_status", "edit_error", "edit_version",
 )
 EDIT_FIELDS = (
@@ -683,6 +689,9 @@ def request_render(jid, cid, changes: dict):
                 new[k] = round(float(changes[k]), 2)
             except OverflowError:
                 raise ValueError("Those times aren't valid.")
+            # B-roll times are relative to the old start: a re-trim moves the
+            # ground under them, so they are dropped rather than misplaced.
+            new.pop("broll", None)
     if "src_offset" in clip:  # live clip: can only move inside the saved piece of stream
         new["start"] = max(new["start"], clip["src_offset"])
         new["end"] = min(new["end"], clip["src_end"])

@@ -284,13 +284,121 @@ def provider() -> str:
 
 def models() -> list:
     """Every model to try, in order: the active service's models first, then each fallback service's.
-    Asking tries them in this order, so a service that doesn't answer hands over to the next one."""
+    Asking tries them in this order, so a service that doesn't answer hands over to the next one.
+
+    Note this flattens (provider, model) pairs to bare names and de-duplicates by name alone, so the
+    same model id saved under two providers (e.g. "llama3.1" on Ollama and LM Studio) appears once.
+    Callers that actually dispatch requests should use :func:`model_chain`/:func:`routed_models`,
+    which keep the provider attached to each model."""
     out = []
     for prof in _chain():
         for m in prof["models"]:
             if m not in out:
                 out.append(m)
     return out
+
+
+def model_chain() -> list:
+    """[(provider, model), ...] in failover order. Unlike :func:`models`, the same model id saved
+    under two providers stays as two entries, each still attached to its own provider (and so to its
+    own key and address): this is the list a real AI call should walk."""
+    out, seen = [], set()
+    for prof in _chain():
+        for m in prof["models"]:
+            pair = (prof["provider"], m)
+            if pair not in seen:
+                seen.add(pair)
+                out.append(pair)
+    return out
+
+
+def _profile_by_provider(pid):
+    """The callable profile for one provider id, or its saved (possibly incomplete) profile.
+
+    Returns None when the provider was never saved at all (and is not a known provider)."""
+    pid = ALIASES.get(str(pid or "").strip().lower(), str(pid or "").strip().lower())
+    if pid not in PROVIDERS:
+        return None
+    for prof in _chain():
+        if prof["provider"] == pid:
+            return prof
+    pr = (_vault()["providers"] or {}).get(pid)
+    if pr:
+        return {"provider": pid, "keys": list(pr.get("keys") or []), "models": list(pr.get("models") or []),
+                "base_url": pr.get("base_url") or PROVIDERS[pid][1]}
+    return None
+
+
+def routed_models(names=None) -> list:
+    """[(provider, model), ...] to try, in order, with each model attached to its provider.
+
+    With no names: every model in failover order (the same walk as :func:`model_chain`).
+    With names (the UNKNOWN_CLIPPER_AI_AUDIO_MODELS / _FIX_MODELS lists): a name saved under a
+    provider routes to that provider; a name found nowhere routes to the first provider in the
+    failover chain (historically the active one), so an env-only model still goes to the service
+    the .env settings belong to instead of being silently dropped."""
+    if names is None:
+        return model_chain()
+    chain = _chain()
+    fallback = chain[0]["provider"] if chain else provider()
+    out, seen = [], set()
+    for m in names:
+        m = str(m or "").strip()
+        if not m:
+            continue
+        prof = _profile_for_model(m)
+        pair = ((prof or {}).get("provider") or fallback, m)
+        if pair not in seen:
+            seen.add(pair)
+            out.append(pair)
+    return out
+
+
+def model_map() -> dict:
+    """An audit of the provider -> model mapping in use right now: every saved service with its
+    models, address, key count and whether calls can actually reach it, plus plain-words warnings
+    for the mismatches that silently misroute calls (the same model id under two providers, saved
+    services that are not callable, env-only model lists that belong to no saved service)."""
+    v = _vault()
+    chain = _chain()
+    chain_ids = [p["provider"] for p in chain]
+    by_model = {}
+    for p in chain:
+        for m in p["models"]:
+            by_model.setdefault(m, []).append(p["provider"])
+    rows = []
+    for pid, pr in v["providers"].items():
+        rows.append({"provider": pid, "label": PROVIDERS[pid][0], "how": PROVIDERS[pid][2],
+                     "models": list(pr.get("models") or []),
+                     "base_url": pr.get("base_url") or PROVIDERS[pid][1],
+                     "nkeys": len(pr.get("keys") or []),
+                     "ready": pid in chain_ids,
+                     "role": "active" if pid == v["active"] else "fallback" if pid in chain_ids else "saved"})
+    warnings = []
+    for m, pids in sorted(by_model.items()):
+        if len(pids) > 1:
+            warnings.append(f"Model \"{m}\" is saved under more than one provider ({', '.join(pids)}). "
+                            f"Calls now keep each copy with its own provider, but anything that shows or "
+                            f"asks by bare model name can only reach the first ({pids[0]}).")
+    if not chain:
+        warnings.append("No provider is ready: no saved service has both a model and a key, so AI calls cannot be made.")
+    elif v["active"] and v["active"] not in chain_ids:
+        warnings.append(f"The active provider ({PROVIDERS.get(v['active'], ('',))[0] or v['active']}) is not ready, "
+                        f"so calls start with {PROVIDERS[chain_ids[0]][0]} instead.")
+    for pid, pr in v["providers"].items():
+        if pr.get("models") and pid not in chain_ids:
+            why = "no key saved" if not pr.get("keys") and pid not in NO_KEY else "no address set" if not (pr.get("base_url") or PROVIDERS[pid][1]) else "not set up"
+            warnings.append(f"{PROVIDERS[pid][0]} has models saved but cannot be called ({why}).")
+    if _env_is_current():
+        known = {m for p in chain for m in p["models"]}
+        for env_name in ("UNKNOWN_CLIPPER_AI_AUDIO_MODELS", "UNKNOWN_CLIPPER_AI_FIX_MODELS", "UNKNOWN_CLIPPER_AI_TIMING_MODEL"):
+            for m in _env_list(env_name):
+                if m not in known:
+                    warnings.append(f"{env_name} names \"{m}\", which is not saved under any provider; it will be "
+                                    f"sent to the active provider ({label() or provider()}).")
+        if _env_list("UNKNOWN_CLIPPER_AI_TIMING_MODEL") and provider() != "gemini":
+            warnings.append("UNKNOWN_CLIPPER_AI_TIMING_MODEL is set, but the active provider is not Gemini, so word timing is off.")
+    return {"providers": rows, "chain": chain_ids, "warnings": warnings}
 
 
 def key() -> str:
@@ -325,6 +433,7 @@ def public() -> dict:
                                           "key_hints": [x[-4:] if len(x) >= 4 else "" for x in pr["keys"]],
                                           "nkeys": len(pr["keys"])} for pid, pr in v["providers"].items()}},
             "chain": [prof["provider"] for prof in _chain()],
+            "model_map": model_map(),
             "providers": [{"id": k, "label": v0[0], "address": v0[1], "needs_key": k not in NO_KEY, "key_url": v0[3], "example": v0[4]}
                           for k, v0 in PROVIDERS.items()]}
 
@@ -964,7 +1073,7 @@ def _key_refused(e) -> bool:
 
 
 def call(model: str, prompt: str, schema: dict, timeout: float | None = None, temperature: float = 0.4,
-         images=None, thinking: str = "", tries=None):
+         images=None, thinking: str = "", tries=None, provider: str = None):
     """Ask one model. Returns (the parsed JSON answer, tokens sent, tokens written back).
 
     `timeout` is how long one answer may take. A live stream passes a short one, because a slow
@@ -974,7 +1083,9 @@ def call(model: str, prompt: str, schema: dict, timeout: float | None = None, te
     When timeout is None (non-live), config.AI_TIMEOUT is used as the default (default 600s).
     The model may belong to any saved service: that service's own keys are tried in turn when one is refused,
     and the caller (ask_ai) moves on to the next model — the next service in the failover order — when none answers."""
-    prof = _profile_for_model(model)
+    # An explicit provider wins: the same model id can be saved under two services, and only the
+    # named one's key/address may be used for it. Without one, the model name decides (legacy).
+    prof = _profile_by_provider(provider) if provider else _profile_for_model(model)
     pid = prof["provider"] if prof else provider()
     how = PROVIDERS.get(pid, ("", "", "openai"))[2] if pid in PROVIDERS else "openai"
     # Use AI_TIMEOUT as default for non-live calls (when timeout is None)
@@ -1049,14 +1160,27 @@ def timing_model() -> str:
     return os.environ.get("UNKNOWN_CLIPPER_AI_TIMING_MODEL", "").strip() if can_hear() and _env_is_current() else ""
 
 
-def hear(model: str, prompt: str, audio: tuple, schema: dict, timeout: float | None = None, temperature: float = 0.4):
+def hear(model: str, prompt: str, audio: tuple, schema: dict, timeout: float | None = None, temperature: float = 0.4,
+         provider: str = None):
     """Ask a Gemini model about a stretch of sound (bytes, type): (answer, tokens sent, tokens written), or None
     when the service in use can't listen.
-    When timeout is None (non-live), config.AI_TIMEOUT is used as the default (default 600s)."""
+    When timeout is None (non-live), config.AI_TIMEOUT is used as the default (default 600s).
+    `provider` names the Gemini service whose key/address to use when the model is saved under a
+    specific one; without it the active service's key is used, as before."""
     if not can_hear() or not audio:
         return None
     effective_timeout = timeout if timeout is not None else config.AI_TIMEOUT
-    result = _gemini(model, prompt, schema, effective_timeout, temperature, audio=audio)
+    kw = {}
+    if provider:
+        prof = _profile_by_provider(provider)
+        if prof:
+            saved = (_vault()["providers"] or {}).get(prof["provider"]) or {}
+            ks = _profile_keys(prof["provider"], saved)
+            if ks:
+                kw["key_override"] = ks[0]
+            if prof.get("base_url"):
+                kw["base_override"] = prof["base_url"]
+    result = _gemini(model, prompt, schema, effective_timeout, temperature, audio=audio, **kw)
     clear_problem()
     return result
 
@@ -1075,8 +1199,16 @@ def word_times(audio: tuple, lang: str = "", timeout: float = None):
         tc["language_codes"] = [lang]
     body = {"model": "models/" + _gem(model), "generation_config": {"transcription_config": tc},
             "input": [{"type": "audio", "data": base64.b64encode(audio[0]).decode(), "mime_type": audio[1]}]}
-    url = os.environ.get("UNKNOWN_CLIPPER_AI_INTERACTIONS", "").strip() or base_url().rsplit("/models", 1)[0] + "/interactions"
-    r = httpx.post(url, json=body, headers={"x-goog-api-key": key()}, timeout=effective_timeout)
+    # The timing model belongs to one saved service: use that service's own key and address, not
+    # whichever service happens to be active (the bare-name lookup used to borrow the active key).
+    prof = _profile_for_model(model) or {}
+    pid = prof.get("provider") or provider()
+    saved = (_vault()["providers"] or {}).get(pid) or {}
+    ks = _profile_keys(pid, saved)
+    timing_key = ks[0] if ks else key()
+    timing_base = saved.get("base_url") or prof.get("base_url") or PROVIDERS.get(pid, ("", ""))[1] or base_url()
+    url = os.environ.get("UNKNOWN_CLIPPER_AI_INTERACTIONS", "").strip() or timing_base.rsplit("/models", 1)[0] + "/interactions"
+    r = httpx.post(url, json=body, headers={"x-goog-api-key": timing_key}, timeout=effective_timeout)
     if r.status_code != 200:
         _fail(r, model)
     data = r.json()
@@ -1109,18 +1241,28 @@ def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, i
     comes back empty, or says something the caller does not understand, and the caller carries on without
     it. The picture is a JPEG, passed as base64 inside the ordinary message.
     When timeout is None, config.AI_TIMEOUT is used as the default (default 600s)."""
-    if not ready() or not image or not models():
+    routed = model_chain()
+    if not ready() or not image or not routed:
         return "", 0, 0
-    model = models()[0]
+    # The first usable (provider, model) pair decides the endpoint, its key and how it is spoken
+    # to. Asking by bare model name through the *active* provider (as this used to) sent a fallback
+    # provider's model to the active provider's address whenever the active service was not the
+    # first ready one.
+    pid, model = routed[0]
+    prof = _profile_by_provider(pid) or {}
+    saved = (_vault()["providers"] or {}).get(pid) or {}
+    ks = _profile_keys(pid, saved)
+    use_key = ks[0] if ks else ""
+    use_base = prof.get("base_url") or PROVIDERS[pid][1]
     b64 = base64.b64encode(image).decode()
-    how = PROVIDERS[provider()][2]
+    how = PROVIDERS[pid][2]
     effective_timeout = timeout if timeout is not None else config.AI_TIMEOUT
     if how == "gemini":
         body = {"contents": [{"role": "user", "parts": [
             {"text": prompt},
             {"inline_data": {"mimeType": "image/jpeg", "data": b64}}]}]}
-        r = httpx.post(f"{base_url()}/{_gem(model)}:generateContent", json=body,
-                       headers={"x-goog-api-key": key()}, timeout=effective_timeout)
+        r = httpx.post(f"{use_base}/{_gem(model)}:generateContent", json=body,
+                       headers={"x-goog-api-key": use_key}, timeout=effective_timeout)
         if r.status_code != 200:
             _fail(r, model)
         data = r.json()
@@ -1140,11 +1282,11 @@ def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, i
         text = "".join(p.get("text", "") for p in data.get("content") or [] if p.get("type") == "text")
         u = data.get("usage") or {}
         return text, int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)
-    headers = {"Authorization": f"Bearer {key()}"} if key() else {}
+    headers = {"Authorization": f"Bearer {use_key}"} if use_key else {}
     body = {"model": model, "stream": False, "messages": [{"role": "user", "content": [
         {"type": "text", "text": prompt},
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b64}}]}]}
-    r = httpx.post(f"{base_url()}/chat/completions", json=body, headers=headers, timeout=effective_timeout)
+    r = httpx.post(f"{use_base}/chat/completions", json=body, headers=headers, timeout=effective_timeout)
     if r.status_code != 200:
         _fail(r, model)
     data = _openai_body(r)

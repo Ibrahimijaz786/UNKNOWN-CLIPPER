@@ -10,7 +10,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import config, roman, split, templates
+from . import broll, config, roman, split, templates
 from .media import NO_WINDOW, run
 
 W, H = config.OUT_W, config.OUT_H
@@ -776,15 +776,71 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
     try:
         # The title and description are also written into the file itself, for any place that reads them from it.
         meta = {"title": clip.get("title") or "", "description": clip.get("description") or "", "comment": clip.get("description") or ""}
+        # Owner-approved B-roll / zooms (studio/broll.py) are drawn before the
+        # captions, so caption text always stays readable on top of them.
+        effects = broll.approved_effects(clip)
         got = _render_in(work, src, out_dir, name, start, end, layout, fg_h, ass, look, cam, crop, face, info, extras, meta,
-                         picture=split.graph(podcast, crop) if podcast else "")
+                         picture=split.graph(podcast, crop) if podcast else "", effects=effects)
         return dict(got, layout=layout)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _apply_effects(fc, last, effects, more, n):
+    """Approved B-roll/zooms on top of the laid-out video ([last] -> [vb{i}]).
+
+    Zooms are a centre-crop branch of the same frame overlaid only inside their
+    time window (enable=), so the layout, captions (drawn later) and audio are
+    untouched outside it. B-roll media is looped as an extra input, scaled to
+    fill the frame, faded in/out unless the suggestion's transition is a cut,
+    and likewise shown only inside its window. Returns (fc, more, last, n)
+    with the next free input index."""
+    fc = fc.rstrip()                       # the base graph ends in ";": segments below add their own
+    if fc.endswith(";"):
+        fc = fc[:-1]
+    zoom_windows = []
+    for i, e in enumerate(effects or []):
+        s, en = float(e.get("start") or 0), float(e.get("end") or 0)
+        if en <= s:
+            continue
+        typ = e.get("type") or ""
+        if typ not in ("broll_image", "broll_video"):
+            # Two punch-ins mostly on top of each other would crop twice; keep the first.
+            if any(min(en, we) - max(s, ws) > 0.5 * (en - s) for ws, we in zoom_windows):
+                continue
+            zoom_windows.append((s, en))
+        if typ in ("broll_image", "broll_video"):
+            path = Path(e.get("path") or "")
+            if not path.is_file():
+                continue
+            if typ == "broll_video" or path.suffix.lower() in (".mp4", ".mov", ".webm"):
+                more += ["-stream_loop", "-1", "-i", str(path)]
+            elif path.suffix.lower() == ".gif":
+                more += ["-ignore_loop", "0", "-i", str(path)]
+            else:
+                more += ["-loop", "1", "-i", str(path)]
+            fades = ""
+            if (e.get("transition") or "fade") == "fade":
+                fades = (f",fade=t=in:st={s:.3f}:d=0.25:alpha=1,"
+                         f"fade=t=out:st={max(s, en - 0.25):.3f}:d=0.25:alpha=1")
+            fc += (f";[{n}:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                   f"format=rgba{fades},setsar=1[br{i}];"
+                   f"[{last}][br{i}]overlay=0:0:enable='between(t,{s:.3f},{en:.3f})':shortest=1[vb{i}]")
+            last, n = f"vb{i}", n + 1
+        else:                                   # zoom / emphasis / transition punch-in
+            zoom = max(1.1, min(1.8, float(e.get("zoom") or (1.2 if typ == "transition" else 1.3))))
+            zw = max(2, int(W / zoom) // 2 * 2)
+            zh = max(2, int(H / zoom) // 2 * 2)
+            zx, zy = (W - zw) // 2, (H - zh) // 2
+            fc += (f";[{last}]split=2[{last}b][{last}z{i}];"
+                   f"[{last}z{i}]crop={zw}:{zh}:{zx}:{zy},scale={W}:{H},setsar=1[zz{i}];"
+                   f"[{last}b][zz{i}]overlay=0:0:enable='between(t,{s:.3f},{en:.3f})'[vb{i}]")
+            last = f"vb{i}"
+    return fc, more, last, n
+
+
 def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layout, fg_h, ass: str, look, cam, crop, face,
-               info, extras, meta, picture="") -> dict:
+               info, extras, meta, picture="", effects=None) -> dict:
     global _qsv_ok
     (work / f"{name}.ass").write_text(ass, encoding="utf-8")
     (work / "f").mkdir()
@@ -805,10 +861,15 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
         fc = cam_filter(cam, layout, fg_h, crop, frame)
     else:
         fc = _filter(layout, fg_h, face).replace("[0:v]", "[0:v]" + crop, 1)
+    applied = False
+    if effects:                                 # approved B-roll/zooms, under the captions
+        fc, more, last, n = _apply_effects(fc, "v0", effects, more, n)
+        applied = last != "v0"
     if "Dialogue:" in ass:                     # nothing to draw: starting the ASS filter would only init and stop
-        fc += f"[v0]ass=filename={name}.ass:fontsdir=f[v1]"
+        # The base graph ends in ";" feeding [v0]; an effects chain ends in "[vb{i}]": join accordingly.
+        fc += f"{';' if applied else ''}[{last if applied else 'v0'}]ass=filename={name}.ass:fontsdir=f[v1]"
         last = "v1"
-    else:
+    elif not applied:
         last = "v0"
     logo = extras.get("logo")
     if logo and Path(logo.get("path", "")).is_file():
