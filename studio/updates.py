@@ -323,6 +323,11 @@ def _changed_files() -> list:
     return out
 
 
+def _stamp() -> str:
+    """A folder/branch stamp unique to this update, even when two updates run within the same second."""
+    return time.strftime("%Y%m%d_%H%M%S") + f"_{int((time.time() % 1) * 1000):03d}"
+
+
 def _preserve_local() -> str:
     """Hand-made changes are committed to a preserved/<date> branch and copied to backups/<date>_preupdate/,
     then the folder is put back to the last downloaded version so the pull can run. Returns the branch name, or
@@ -331,7 +336,7 @@ def _preserve_local() -> str:
     if not _changed_files():
         return "", ""
     _inst["doing"] = "Backing up your changed files"
-    ts = time.strftime("%Y%m%d_%H%M%S")
+    ts = _stamp()
     branch = f"preserved/{ts}"
     dest = config.ROOT / "backups" / f"{ts}_preupdate"
     dest.mkdir(parents=True, exist_ok=True)
@@ -400,7 +405,7 @@ def _clear_untracked_collisions(old: str, dest: str):
             continue
         _inst["doing"] = "Backing up your changed files"
         if not dest:                                # no tracked changes were preserved: this folder is the backup
-            dest = str(config.ROOT / "backups" / f"{time.strftime('%Y%m%d_%H%M%S')}_preupdate")
+            dest = str(config.ROOT / "backups" / f"{_stamp()}_preupdate")
         keep = Path(dest) / "untracked" / rel
         keep.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(p), str(keep))
