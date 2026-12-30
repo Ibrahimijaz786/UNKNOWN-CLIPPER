@@ -223,6 +223,7 @@ def _render_from_source(job, clip, segments, temporary):
     try:
         with tempfile.TemporaryDirectory(prefix="uc-edit-") as tmp:
             folder = Path(tmp)
+            _carry_music(job, clip, folder)
             made = []
             for i, (a, b) in enumerate(segments):
                 start, end = base + a, base + b
@@ -284,6 +285,17 @@ def _raw_trim_is_caption_free(job, clip):
     # A new render explicitly saved an empty word list when captions were off.
     # Older clips do not have that guarantee and must not use this fallback.
     return "render_extras" in clip and isinstance(clip.get("edit_words"), list) and not clip["edit_words"]
+
+
+def _carry_music(job, clip, folder: Path) -> None:
+    """An uploaded song lives beside the clip in the job's clips folder, named for it (studio/music.py);
+    segment renders run in a work folder, so carry the song in under the same name or it would be lost."""
+    name = clip.get("music_file")
+    if not name:
+        return
+    srcf = Path(job["dir"]) / "clips" / name
+    if srcf.is_file():
+        shutil.copyfile(srcf, folder / name)
 
 
 def render_edit(job, clip):

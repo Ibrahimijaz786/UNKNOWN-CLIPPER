@@ -2355,6 +2355,7 @@ def discover_follow(body: dict = Body(...)):
     they are live right now, start recording straight away. With "record": false they are only added: nothing is
     recorded and auto-record stays as it is, until the person says so."""
     _throttle("dfollow:" + ctx.uid(), 20, 600)
+    only_add = not body.get("record", True)          # "record": false: just add them, do not start anything
     name = re.sub(r"\s+", " ", str(body.get("name") or "")).strip()[:60]
     raw = body.get("channels")
     if not name or not isinstance(raw, dict):

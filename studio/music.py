@@ -9,6 +9,7 @@ Nothing is drawn or mixed until a song is set here, and re-renders pick the sett
 import json
 import shutil
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 from .media import NO_WINDOW
@@ -27,6 +28,7 @@ def _num(v, lo, hi, d):
         return d
 
 
+@lru_cache(maxsize=1)          # bundled and fixed: read once, however often clips ask (every sync tick does)
 def library() -> dict:
     """The music anyone can use (all CC0): studio/library/library.json."""
     try:

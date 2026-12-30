@@ -12,7 +12,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from . import ai, brain, clipping, config, creators, ctx, editing, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, templates, transcribe, usage, virality
+from . import ai, brain, clipping, config, creators, ctx, editing, facecam, fetch_model, games, hashtags, load, media, music, quality, render, roman, safe, templates, transcribe, usage, virality
 
 class _FairQueue:
     """Whose video is next. Each person has their own line and the lines take turns, so someone who adds ten
@@ -227,8 +227,9 @@ def public(job) -> dict:
             # B-roll media paths are server paths: the page only needs to know media is attached.
             item["broll"] = [{k: v for k, v in s.items() if k != "path"} | {"has_media": bool(s.get("path"))}
                              if isinstance(s, dict) else s for s in item["broll"]]
-        # The uploaded song's file name is a server path too: the page gets its read-out name and whether there is one.
-        item["has_music"] = bool(c.get("music_lib") or c.get("music_file"))
+        # The uploaded song's file name is a server path too: the page gets its read-out name and whether the
+        # song is actually there to play (a library pick, or the upload still beside the clip).
+        item["has_music"] = music.resolve(c, Path(job["dir"]) / "clips") is not None
         # Older job files get the same safe virality defaults without a migration or an AI call.
         item.update(virality.with_defaults(item))
         # New renders carry clip-local words. Older clips are fetched once by
@@ -1479,9 +1480,11 @@ def _auto_style(job, o, d, video=None):
     whatever goes wrong, the usual look stays."""
     if not o.get("auto_style") or o.get("auto_picked"):
         return
+    thumb = Path(d) / "clips" / "thumb.jpg"
+    if video is None and not thumb.is_file():
+        return                      # nothing to look at yet: the downloaded video will offer frames later
     from . import autostyle
     c = creators.get(job["creator"]) if job.get("creator") else None
-    thumb = Path(d) / "clips" / "thumb.jpg"
     usage.set_context(job.get("creator"), job.get("title") or "")
     got = autostyle.pick(job.get("title") or "", job.get("uploader") or "", video=video, thumb=thumb if thumb.is_file() else None)
     if got:
@@ -1639,6 +1642,7 @@ def _run_job(job):
                 if path:
                     info = media.probe(path)
                     job.update(source_path=str(path), width=info["width"], height=info["height"])
+                    _auto_style(job, o, d, video=path)       # frames of the video itself, when no thumbnail was there
                 vstate["path"] = path
             return vstate["path"]
 

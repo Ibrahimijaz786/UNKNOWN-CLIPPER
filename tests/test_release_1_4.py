@@ -110,8 +110,12 @@ class AutoStyleTests(unittest.TestCase):
 
 
 class AutoJobTests(unittest.TestCase):
-    def _run(self, picked, auto=True):
-        job = {"id": "j1", "creator": None, "title": "T", "uploader": "U", "dir": tempfile.mkdtemp()}
+    def _run(self, picked, auto=True, thumb=True):
+        d = Path(tempfile.mkdtemp())
+        if thumb:
+            (d / "clips").mkdir()
+            (d / "clips" / "thumb.jpg").write_bytes(b"x")
+        job = {"id": "j1", "creator": None, "title": "T", "uploader": "U", "dir": str(d)}
         o = {"auto_style": auto, "auto_q": True, "quality": 720}
         with mock.patch.object(autostyle, "pick", return_value=picked) as pick, \
              mock.patch.object(jobs, "save", lambda j: None):
@@ -128,12 +132,14 @@ class AutoJobTests(unittest.TestCase):
         pick.assert_called_once()
 
     def test_auto_failure_keeps_the_usual_look(self):
-        o = {"auto_style": True}
-        job = {"id": "j1", "creator": None, "title": "T", "uploader": "", "dir": tempfile.mkdtemp()}
-        with mock.patch.object(autostyle, "pick", return_value=None), mock.patch.object(jobs, "save", lambda j: None):
-            jobs._auto_style(job, o, job["dir"])
+        o, _pick = self._run(None)
         self.assertEqual(o["auto_picked"], "default")
         self.assertNotIn("look", o)
+
+    def test_auto_waits_for_a_picture_before_spending_its_one_pick(self):
+        o, pick = self._run("b-hype", thumb=False)          # no thumbnail and no video yet
+        pick.assert_not_called()
+        self.assertNotIn("auto_picked", o)                  # the downloaded video's frames get the say later
 
     def test_auto_style_off_never_calls_the_ai(self):
         o, pick = self._run("b-hype", auto=False)
@@ -210,7 +216,21 @@ class MusicTests(unittest.TestCase):
                           "music": {"vol": 35}, "music_name": "My Song"}]}
         item = jobs.public(job)["clips"][0]
         self.assertNotIn("music_file", item)
-        self.assertTrue(item["has_music"])
+        self.assertFalse(item["has_music"])                 # the file is not there: nothing to play
+        (self.dir / "clips" / "clip01.music.mp3").write_bytes(b"x")
+        self.assertTrue(jobs.public(job)["clips"][0]["has_music"])
+
+    def test_edit_render_carries_the_uploaded_song_along(self):
+        from studio import editing
+        job = {"dir": str(self.dir)}
+        clip = {"id": "clip01", "music_file": "clip01.music.mp3"}
+        (self.dir / "clips" / "clip01.music.mp3").write_bytes(b"song")
+        folder = self.dir / "work"
+        folder.mkdir()
+        editing._carry_music(job, clip, folder)
+        self.assertTrue((folder / "clip01.music.mp3").is_file())
+        editing._carry_music(job, {"id": "clip02"}, folder)             # no music: no-op, no error
+        editing._carry_music(job, {"id": "clip03", "music_file": "clip03.music.mp3"}, folder)
 
 
 class LanguageTests(unittest.TestCase):
@@ -272,6 +292,45 @@ class LanguageTests(unittest.TestCase):
         words = [{"w": w, "s": i * 0.4, "e": i * 0.4 + 0.3} for i, w in enumerate(["Cảm", "ơn", "bạn"])]
         ass = render.build_ass(words, 0, 4, "Tiêu đề", "bounce", [], 200, 1200, script="vi")
         self.assertIn("Be Vietnam Pro Bold", ass)
+
+
+class DiscoverFollowTests(unittest.TestCase):
+    """POST /api/discover/follow used a name that was never defined (only_add): every Follow click 500'd."""
+
+    def _follow(self, body):
+        from studio import creators, live, profiles, server
+        made = {}
+
+        def fake_create(data):
+            made.update(data)
+            return {"id": "c1", "name": data.get("name", "")}
+
+        with mock.patch.object(server, "_throttle", lambda *a, **k: None), \
+             mock.patch.object(server.ctx, "uid", return_value="u1"), \
+             mock.patch.object(server, "_channel_ok", lambda c: None), \
+             mock.patch.object(creators, "channel_link", lambda u: u), \
+             mock.patch.object(creators, "all_creators", return_value=[]), \
+             mock.patch.object(creators, "create", fake_create), \
+             mock.patch.object(creators, "log", lambda *a, **k: None), \
+             mock.patch.object(profiles, "refresh", lambda *a, **k: None), \
+             mock.patch.object(live, "active_for", return_value=None), \
+             mock.patch.object(live, "check_now") as check_now:
+            out = server.discover_follow(body)
+        return out, made, check_now
+
+    def test_record_false_only_adds(self):
+        out, made, check_now = self._follow({"name": "Some Streamer", "record": False,
+                                              "channels": {"youtube": "https://youtube.com/@someone"}})
+        self.assertFalse(made["auto_watch"])                    # added, but nothing starts watching
+        check_now.assert_not_called()
+        self.assertEqual(out["waiting_for"], "")
+        self.assertFalse(out["recording"])
+
+    def test_record_by_default_starts_watching(self):
+        out, made, check_now = self._follow({"name": "Some Streamer",
+                                              "channels": {"youtube": "https://youtube.com/@someone"}})
+        self.assertTrue(made["auto_watch"])                     # clipped 24/7 whenever they go live
+        check_now.assert_called_once()
 
 
 class VersionTests(unittest.TestCase):
