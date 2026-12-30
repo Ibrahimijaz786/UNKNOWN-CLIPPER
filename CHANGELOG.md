@@ -6,6 +6,8 @@ notes, which are generated from these entries.
 
 ## Unreleased
 
+## 1.4.4 — 2026-12-30
+
 - YouTube cookies box: the grey hint text disappears when the box is clicked and returns when it is left empty; writing or pasting autosaves (600 ms debounce) with an honest status line — half-finished JSON waits quietly instead of erroring, the "N cookies saved" note updates without a reload, and loading a JSON/TXT file saves immediately.
 
 - Documentation and discoverability overhaul: the "Professional AI clipping. Ordinary hardware."
