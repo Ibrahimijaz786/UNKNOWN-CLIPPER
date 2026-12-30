@@ -1,0 +1,75 @@
+# Changelog
+
+All notable changes to Unknown Clipper are recorded here. Dates match the Git tags. For the
+short, user-facing version of each release, see the [GitHub Releases](https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER/releases)
+notes, which are generated from these entries.
+
+## Unreleased
+
+- Documentation and discoverability overhaul: the "Professional AI clipping. Ordinary hardware."
+  positioning, an unmeasured hardware tier table, a reproducible benchmark runner
+  (`benchmarks/`), a clip-quality eval harness (`evals/`), GitHub issue/PR templates and CI
+  workflows (`.github/`), and this changelog. No runtime behaviour changes.
+
+## 1.4.3 — 2026-12-30
+
+- Refreshing or opening a direct link to any settings page (YouTube cookies, MCP access,
+  Auto Schedule included) now lands on that page instead of bouncing to Home.
+
+## 1.4.2 — 2026-12-30
+
+- Pasting or loading copied page HTML into the YouTube cookies box is refused and cleared,
+  on the page and on the server, instead of filling the box with markup. Previously saved
+  cookies are never replaced by a bad paste.
+
+## 1.4.1 — 2026-12-30
+
+- Settings → YouTube cookies now autosaves on paste/load with a visible "Saved N cookies"
+  status.
+- Admin → Updates shows the real version and the latest commit it last saw, and says when
+  GitHub could not be checked instead of claiming everything is up to date.
+- Fixes: Discover Follow no longer crashes during setup; uploaded clip music survives
+  word-by-word Studio edits; Auto style waits for a real frame/thumbnail before choosing.
+
+## 1.4 — 2026-12-30
+
+- Follow-the-speaker layout (ready-made **Stand-up** style) that glides the vertical frame
+  after a moving speaker, shot by shot.
+- **Auto** brand kit: the AI looks at frames spread across the video (or its thumbnail) and
+  picks the ready-made look that suits it; anything going wrong falls back to the usual look.
+- Per-clip background music: upload your own song or pick a built-in free-to-use (CC0) track
+  and set volume, ducking, start point and fades.
+- Russian speech recognition (GigaAM v3 model, downloaded only when asked for) with Cyrillic
+  captions, and Vietnamese caption support.
+
+## 1.3 — 2026-12-30
+
+- Context-aware viral scoring: moments are judged in context (story, argument, surprising
+  fact, emotional beat) across their whole arc and scored on hook, pacing, completeness,
+  standalone, payoff, emotion and novelty; the clip score is the weighted composite of that
+  breakdown, and repeated tellings are filtered by transcript similarity as well as time overlap.
+- B-roll & visual storytelling: the Studio's **Suggest B-roll** proposes contextual zooms,
+  emphasis punch-ins, transitions and B-roll ideas with search queries. Nothing is inserted
+  until the owner approves an idea (and attaches media for B-roll) and re-renders.
+- Per-provider AI model routing: models are dispatched as (provider, model) pairs, so the same
+  model id saved under two services always uses that service's own key; the AI page's model
+  map flags duplicate model names and incomplete setups.
+
+## 1.2 — 2026-12-30
+
+- Per-user MCP access: every signed-in user can create a token under **Settings → MCP access**
+  for the optional `mcp_server/` stdio server (status, clip jobs, SRT export). The raw token is
+  shown once; only its SHA-256 hash is stored.
+
+## 1.1 — 2026-12-29
+
+- Tagged release of the Unknown Clipper fork (see git history and the `v1.1` tag for the full
+  change list).
+
+## 1.0 — 2026-12-29
+
+- First tagged Unknown Clipper release: a PeakCut fork with Unknown Clipper naming and
+  environment variables, a multi-key AI provider vault with automatic failover, a Discord bot,
+  opt-in ClamAV/Cloudflare WARP server tools, and a minimal Docker Compose deployment
+  (app/bot/security profiles). Core clipping, local speech-to-text, Arabic speech, caption
+  handling and buffered review are shared with or extended from PeakCut.

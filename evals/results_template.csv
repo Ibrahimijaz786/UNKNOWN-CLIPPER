@@ -1,0 +1,3 @@
+run_id,source_id,source_sha256,tool,tool_version,hardware_tier,highlight_relevance_1_5,caption_accuracy,face_tracking_1_5,clip_quality_1_5,processing_time_s,cost_usd,run_date,notes
+example-src-001-row,TBD,TBD,unknown-clipper,TBD,"8 GB RAM, CPU only",TBD,TBD,TBD,TBD,TBD,TBD,TBD,"Template row — delete or replace; empty cells stay empty until measured."
+,,unknown-clipper,,,,,,,,,,,"One empty row per source x tool. Fill only from a real run with a completed manifest (config.example.json)."

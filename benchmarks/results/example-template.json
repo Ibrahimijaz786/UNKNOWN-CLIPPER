@@ -1,0 +1,26 @@
+{
+  "_template": true,
+  "_comment": "Shape example only — every value here is null/TBD on purpose. This is NOT a measurement. Real runs are produced by ../run_benchmark.py and validated against ../results.schema.json.",
+  "schema_version": 1,
+  "tool": "unknown-clipper",
+  "tool_version": "TBD — contents of VERSION at run time",
+  "run_at": "TBD — ISO-8601 UTC timestamp",
+  "hardware_tier": "8 GB RAM, CPU only",
+  "machine": {"os": "TBD", "python": "TBD", "cpu_count": null, "total_ram_gb": null, "gpu": "not recorded"},
+  "source": {"path": "TBD", "sha256": "TBD — 64 hex chars", "duration_s": null, "max_seconds_applied": null},
+  "model": {"lang": "en", "label": "English", "declared_download_size_mb": 480, "on_disk_size_mb": null, "downloaded_this_run": null},
+  "metrics": {
+    "extract_time_s": null,
+    "transcribe_time_s": null,
+    "total_time_s": null,
+    "realtime_factor": null,
+    "processing_time_per_10min_s": null,
+    "peak_rss_mb": null,
+    "cpu_percent_of_one_core": null,
+    "cpu_percent_of_machine": null,
+    "disk_required_mb": null,
+    "words_transcribed": null
+  },
+  "offline_air_gapped": "partial",
+  "scope": "Local speech stage only (ffmpeg extract + sherpa-onnx transcribe). AI moment selection, caption rendering and clip encoding are not measured here."
+}

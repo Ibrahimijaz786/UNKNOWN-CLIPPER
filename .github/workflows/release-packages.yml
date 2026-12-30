@@ -1,0 +1,56 @@
+name: Release packages (source archives)
+
+# STUB — read before relying on it.
+# Push a tag like v1.4.4 and this workflow publishes a GitHub Release with source
+# archives (zip + tar.gz) and SHA256SUMS.txt, generated from CHANGELOG.md release
+# notes. It deliberately does NOT build OS installers/binaries yet: ready-to-install
+# builds are Roadmap item 2 (one-click install/setup) and are [Planned], not published.
+# Until that roadmap item lands, source and Docker installs (README "Getting
+# Unknown Clipper") are the supported distribution channels.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  source-packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build source archives and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          git archive --format=zip -o "UNKNOWN-CLIPPER-${tag}.zip" HEAD
+          git archive --format=tar.gz -o "UNKNOWN-CLIPPER-${tag}.tar.gz" HEAD
+          sha256sum "UNKNOWN-CLIPPER-${tag}.zip" "UNKNOWN-CLIPPER-${tag}.tar.gz" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Unknown Clipper ${{ github.ref_name }}
+          body: |
+            **Professional AI clipping. Ordinary hardware.**
+
+            Source packages for Unknown Clipper ${{ github.ref_name }} (MIT licence).
+            Verify downloads against `SHA256SUMS.txt`.
+
+            - Install from source: see the Quick start in the README.
+            - Or run with Docker: `docker compose up -d --build`.
+            - Ready-to-install desktop builds are planned (Roadmap item 2), not included yet.
+
+            Full change list: CHANGELOG.md in this release's source archive.
+          files: |
+            UNKNOWN-CLIPPER-*.zip
+            UNKNOWN-CLIPPER-*.tar.gz
+            SHA256SUMS.txt
+          fail_on_unmatched_files: true

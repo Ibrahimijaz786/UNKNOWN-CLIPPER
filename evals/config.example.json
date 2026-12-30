@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "_comment": "Copy this file for a real eval run and replace every TBD. Published claims must link the filled manifest. Empty templates are not results.",
+  "created": "TBD — ISO-8601 date the manifest was filled in",
+  "goal": "TBD — e.g. 'Best standalone 30-60s highlights from long-form talks for YouTube Shorts'. State the goal every tool was asked for.",
+  "hardware_tier": "8 GB RAM, CPU only",
+  "machine": {
+    "os": "TBD",
+    "cpu": "TBD",
+    "ram_gb": null,
+    "gpu": "none / TBD"
+  },
+  "sources": [
+    {
+      "source_id": "src-001",
+      "title": "TBD — only videos you own or have permission to use",
+      "file": "TBD — local filename (run folder only; do not commit media you lack rights to)",
+      "sha256": "TBD — fill at run time (sha256sum)",
+      "duration_s": null,
+      "language": "en",
+      "has_faces": true,
+      "reference_transcript": "TBD — path or 'none' (caption accuracy is then scored by quoted errors)"
+    }
+  ],
+  "tools": [
+    {
+      "id": "unknown-clipper",
+      "version": "1.4.3",
+      "install": "source | docker",
+      "ai_provider": "TBD — e.g. gemini / ollama (local)",
+      "ai_model": "TBD — exact model id used",
+      "settings": "TBD — layout/style/language choices, max_clips, any focus guidance (options.focus)"
+    },
+    {
+      "id": "opusclip",
+      "version_or_plan": "TBD — record plan name and the date observed; plans/prices change",
+      "settings": "TBD — project type/settings chosen"
+    },
+    {
+      "id": "other-oss-tool",
+      "version": "TBD",
+      "settings": "TBD"
+    }
+  ],
+  "scorers": ["TBD — names/roles; note whether scoring was blind"],
+  "cost_basis": "TBD — how cost_usd was derived per tool (metered API usage vs plan price), and over what period",
+  "notes": "TBD — anything a reader needs to reproduce the run. No comparative scores may be published from this template until every TBD is filled from a real run."
+}

@@ -2,6 +2,8 @@
 
 > Unknown Clipper is a free, open-source, self-hosted AI video clipper built on PeakCut. It turns long videos and live streams into captioned 9:16 clips for YouTube Shorts, Instagram Reels and TikTok.
 
+Tagline: **Professional AI clipping. Ordinary hardware.** Positioning: local-first speech recognition on ordinary PCs, no subscription and no mandatory GPU; free under the MIT licence. Users pay only their chosen AI provider's usage, or use a local model (Ollama, LM Studio, custom OpenAI-compatible endpoint) without an API key.
+
 ## What it does
 
 - Accepts YouTube, Twitch and Kick links or uploaded video files.
@@ -70,6 +72,26 @@ ClamAV and Cloudflare WARP are optional and installation is off by default. Set 
 ## Technology
 
 Python 3.10+, FastAPI, SQLAlchemy, ffmpeg/ffprobe, yt-dlp, sherpa-onnx, NumPy, OpenCV, Pillow and soundfile. The repository includes a lean Python 3.11 Dockerfile and Compose profiles for the app, Discord bot, optional ClamAV sidecar and optional standalone MCP server.
+
+## Hardware benchmarks
+
+Benchmark tiers (exact names): `4 GB RAM, CPU only`, `8 GB RAM, CPU only`, `8 GB RAM + integrated graphics`, `16 GB RAM, CPU only`, `GPU-assisted`. Metrics per 10 minutes of source video: processing time, peak RAM, CPU usage, disk required, model download sizes, offline/air-gapped (yes/no/partial). Reproducible runner: `benchmarks/run_benchmark.py` (see `benchmarks/README.md`); raw-result fields are defined in `benchmarks/results.schema.json`. No measured benchmark results are published in the repository yet — every value is `pending benchmark run` until a real run is committed. One-time speech-model downloads: English Parakeet TDT 0.6B v2 ≈480 MB (NVIDIA CC-BY-4.0), Arabic FastConformer ≈107 MB (NVIDIA CC-BY-4.0), Hindi Whisper small ≈640 MB (OpenAI MIT), Russian GigaAM v3 ≈170 MB (Sber MIT, downloaded only when requested). Offline behaviour: speech-to-text is local; moment selection needs an AI provider. With a local provider (Ollama/LM Studio/custom) the pipeline can run fully offline after models are downloaded; with a hosted API it cannot — offline/air-gapped is therefore `partial` in general.
+
+## Clip-quality evals
+
+Comparison protocol lives in `evals/README.md` with `evals/config.example.json` (test-config manifest template) and `evals/results_template.csv`. Tools are compared on identical, hash-identified sources across highlight relevance, caption accuracy, face tracking, clip quality, processing time, hardware requirements and total cost. No comparative scores are published anywhere until measured runs exist; templates ship empty on purpose.
+
+## Distribution and releases
+
+Run from source (Python 3.10+, `pip install -r requirements.txt`, `python -m studio.server`) or Docker Compose. GitHub Releases carry tagged source packages with SHA-256 checksums (`.github/workflows/release-packages.yml`; tags `v1.0`–`v1.4.3` exist). Ready-to-install desktop binaries are planned (Roadmap item 2), not yet published. Changes are listed in `CHANGELOG.md`.
+
+## Roadmap (in order)
+
+1. Benchmark dashboard + runner (`benchmarks/` — runner present, measured results pending).
+2. One-click install/setup `[Planned]`.
+3. AI clip-quality eval suite (`evals/` — harness present, measured scores pending).
+4. Before/after + 60-second demo assets `[Planned]`.
+5. Community contributions & testimonials `[Planned]` (contribution rules in `CONTRIBUTING.md`).
 
 ## Repository
 

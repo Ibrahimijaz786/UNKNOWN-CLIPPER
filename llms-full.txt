@@ -1,0 +1,196 @@
+# Unknown Clipper — full reference (llms-full.txt)
+
+> Professional AI clipping. Ordinary hardware.
+> Unknown Clipper is a free, open-source (MIT), self-hosted, local-first AI video clipper built on PeakCut (https://github.com/haziqahmedqasmi/PeakCut). It turns long videos and live streams into captioned 9:16 clips for YouTube Shorts, Instagram Reels and TikTok, on ordinary PCs — no subscription, no mandatory GPU.
+
+This file is the long-form companion to `llms.txt`. Everything below is grounded in the repository (code, `.env.example`, `README.md`); planned items are marked `[Planned]` and unmeasured numbers are marked `pending benchmark run`. When in doubt, the code wins.
+
+## Identity and positioning
+
+- Name: Unknown Clipper (repository `Ibrahimijaz786/UNKNOWN-CLIPPER`).
+- Licence: MIT for code (`LICENSE`); caption fonts in `studio/fonts/` are SIL Open Font License except Luckiest Guy (Apache 2.0), texts in the same folder.
+- Positioning: free/open-source, local-first speech recognition, bring-your-own AI provider (or a local model), self-hosted, designed for low-end/ordinary hardware. Hosted AI clippers (e.g. OpusClip) are subscription cloud services — verify current plans/prices with the vendor. Unknown Clipper publishes no comparative quality scores until measured runs exist in `evals/`.
+- Live homepage: https://unknownclipping.dpdns.org
+
+## Quick start
+
+Requirements: Python 3.10+, `ffmpeg`/`ffprobe` on PATH. Use a short permanent folder (`C:\unknown-clipper` on Windows, `~/unknown-clipper` elsewhere); very long Windows paths can break model loading.
+
+Linux/macOS:
+
+    git clone https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER.git ~/unknown-clipper
+    cd ~/unknown-clipper
+    python3 -m venv .venv
+    source .venv/bin/activate
+    pip install -r requirements.txt
+    cp .env.example .env        # optional; edit with your settings
+    python -m studio.server     # http://127.0.0.1:8765
+
+Windows: same, with `pip install -r requirements.txt`, `copy .env.example .env`, `python -m studio.server`; FFmpeg via `winget install Gyan.FFmpeg`. macOS FFmpeg via `brew install ffmpeg`; Debian/Ubuntu via `sudo apt install ffmpeg`.
+
+First start downloads the English speech model once (≈480 MB). Open the AI page to choose a provider and test it. ClamAV/Cloudflare WARP are NOT installed automatically by default.
+
+Docker:
+
+    cp .env.example .env
+    docker compose up -d --build        # http://localhost:8765
+    docker compose --profile bot up -d --build        # optional Discord bot
+    docker compose --profile security up -d           # optional ClamAV sidecar
+
+Docker image: Python 3.11, ffmpeg/ffprobe, Deno (yt-dlp JS runtime), Noto fonts, pinned requirements. Compose services: `app`, `bot`, `mcp`, `security` (profiles). Update containers with `git pull && docker compose up -d --build`; the app does not update itself inside Docker.
+
+Tests:
+
+    python -m unittest discover -s tests -p "test_*.py"
+
+Accounts mode (shared servers): set `UNKNOWN_CLIPPER_ACCOUNTS=1` in `.env` before exposing; everyone signs in (email/Google), each user sees only their own data. Put public deployments behind HTTPS. Admin grant (on the host): `python -m studio.admin grant you@example.com` (`revoke`/`list` likewise).
+
+## What it does
+
+- Input: YouTube/Twitch/Kick links or uploaded files. Local transcription (sherpa-onnx), AI moment selection, 9:16 render with word-by-word captions, hook, title, description, hashtags.
+- Layouts: ready-made styles, custom style, fill-screen, split two people, gameplay+facecam, follow-the-speaker (Stand-up style, v1.4). Auto style (v1.4) lets the AI pick a ready-made look from frames/thumbnail, falling back safely.
+- Studio editing: clickable word timestamps, reversible word/phrase strike-through cuts, non-destructive re-render (original clip never overwritten), captions realigned.
+- Virality: persisted integer `virality_score`/`hook_score`/`pacing_score` (0–100) with a short reason; since v1.3 a context breakdown (hook, pacing, completeness, standalone, payoff, emotion, novelty + `moment_type`/`opening_hook_type`) forms a weighted composite when at least three fields are supplied; incomplete/repetitive moments score down; repeated tellings filtered by transcript similarity and time overlap.
+- B-roll (v1.3): "Suggest B-roll" proposes zooms, punch-ins, transitions, B-roll ideas with search queries (AI or deterministic heuristic). Stored `pending`; inserted only after owner approval (attach media for B-roll) and re-render. Endpoints: `POST /api/jobs/{jid}/clips/{cid}/broll`, `PUT .../broll/{sid}`, `POST .../broll/{sid}/file`.
+- Background music (v1.4): upload your song or pick a built-in CC0 library track (`studio/library/`); per-clip volume/ducking/start/fades; endpoints `PUT .../clips/{cid}/music`, `POST .../clips/{cid}/music/file`, `GET /api/music/library`.
+- Live: rolling-buffer recording with highlight clipping from transcript + loudness + chat activity; AI clipping can pause while recording continues. Optional buffered vision review (off by default): batches of 10–15 minutes, frames + transcript, at most one clip on two approvals; needs a vision-capable model.
+- Exports: cut-aware SRT, Premiere xmeml XML, Resolve/Final Cut FCPXML, realigned timings, sanitized filenames. Endpoints `GET .../export.srt|.fcpxml|.xmeml`; JSON `GET/PUT .../words`, `PUT .../edit`, `POST .../virality`.
+- Posting: connect YouTube/Instagram/TikTok (admin-configured developer apps under Admin → Connected apps; users connect under Settings → Connected apps). Manual/scheduled/automatic posting with spacing and daily caps. Instagram needs a public HTTPS URL. Google "Testing" consent expires sign-ins after 7 days — publish the app to stop that.
+- Discord bot (`bot/`): `/status`, `/addjob <url>`, `/link`, `/unlink`, `/myjobs`, `/errors`, `/ping`, `/help`, admin alerts. See `bot/README.md`.
+- MCP (`mcp_server/`): optional stdio FastMCP server — `get_status`, `add_clip_job` (URL + `options` incl. `max_clips`, `lang`, `cap_lang`, `focus`), `list_jobs`, `get_job`, `export_clip_srt`. Per-user token under Settings → MCP access (shown once, stored as SHA-256 hash); configure `UNKNOWN_CLIPPER_URL` + `UNKNOWN_CLIPPER_MCP_TOKEN`. Never exposes keys/provider settings. See `mcp_server/README.md`.
+- Custom guidance: creator/campaign **What to look for** and API `options.focus` (≤300 chars) steer moment preference; not an unrestricted prompt editor, cannot override clipping rules/format.
+- No automatic watermark (campaign logos/overlay text are opt-in user branding). No sign-in in local-owner mode.
+
+## Languages and speech models
+
+Speech recognition is local (sherpa-onnx), one model per language, downloaded once (`studio/fetch_model.py` `MODELS`):
+
+| Code | Model | Size (one-time) | Licence | Notes |
+| --- | --- | --- | --- | --- |
+| `en` (default) | Parakeet TDT 0.6B v2 (NVIDIA) | ≈480 MB | CC-BY-4.0 | Downloaded on first use |
+| `ar` | FastConformer Arabic (NVIDIA) | ≈107 MB | CC-BY-4.0 | Captions default to English |
+| `hi` | Whisper small (OpenAI) | ≈640 MB | MIT | kind=whisper |
+| `ru` | GigaAM v3 (Sber) | ≈170 MB | MIT | Downloaded only when asked for |
+
+Native Urdu speech recognition is NOT included. Caption languages (`studio/brain.py` `CAP_LANGS`): `rom` Hinglish (Roman Urdu/Hindi), `en` English, `ur` Urdu script, `hi` Hindi (Devanagari), `es` Spanish, `pt` Portuguese, `fr` French, `de` German, `it` Italian, `id` Indonesian, `tr` Turkish, `ru` Russian (Cyrillic), `vi` Vietnamese. Word timings are preserved across caption translation. Urdu/Hindi/Cyrillic/Vietnamese caption fonts are bundled.
+
+## AI providers
+
+A JSON-returning chat model selects moments and writes clip text. In-dashboard setup: AI page → choose service → paste key (if required) → Find models → choose → Save and test. Dashboard-saved config wins over `.env`.
+
+Provider ids (`UNKNOWN_CLIPPER_AI_PROVIDER`): `gemini`, `openai`, `xai`, `groq`, `openrouter`, `anthropic`, `deepseek`, `mistral`, `together`, `fireworks`, `cerebras`, `nvidia`, `moonshot`, `qwen`, `tokenharbor`, `lmstudio`, `ollama`, `custom` (aliases: google→gemini, grok→xai, claude→anthropic, local→ollama). `custom` also uses `UNKNOWN_CLIPPER_AI_BASE_URL`.
+
+Key facts:
+
+- Hosted providers require a working API key. Ollama, LM Studio and custom OpenAI-compatible endpoints can run with NO key (the local model still selects moments/writes text).
+- There is NO loudness-only fallback: with no working AI provider, job creation, upload start and live recording are refused.
+- Multi-key vault: several keys per provider + several providers; models are tested once per key and only proven models are offered; active provider first, then fallbacks; adding/switching never erases other saved keys. Routing is per (provider, model) pair (`ai.model_chain()`/`routed_models()`; `ai.model_map()` audits duplicates/incomplete setups, exposed key-free to the AI page).
+- You pay the provider directly for usage. The AI page shows requests/tokens by video and purpose. Speech-to-text stays local; an optional separate audio-listening pass sends selected clip audio to a Gemini-compatible service when enabled.
+
+Example `.env` (local, no key):
+
+    UNKNOWN_CLIPPER_AI_PROVIDER=ollama
+    UNKNOWN_CLIPPER_AI_MODELS=llama3.1
+
+Example `.env` (hosted):
+
+    UNKNOWN_CLIPPER_AI_PROVIDER=gemini
+    UNKNOWN_CLIPPER_AI_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite
+    UNKNOWN_CLIPPER_AI_KEY=your-key-here
+
+Model ids must match the service exactly; comma-separated ids are tried in order. Use Find models — availability changes often.
+
+GPU paths (optional, not universal): CUDA speech via `UNKNOWN_CLIPPER_ASR_PROVIDER=cuda` or the ASR worker (`UNKNOWN_CLIPPER_ASR_URL`, `studio/asr_worker.py`; batching via `UNKNOWN_CLIPPER_ASR_BATCH`); rendering tries Intel QSV (`h264_qsv`) then x264. Hosted AI calls always use the provider.
+
+## Hardware tiers and benchmarks
+
+Tiers (exact names): `4 GB RAM, CPU only` · `8 GB RAM, CPU only` · `8 GB RAM + integrated graphics` · `16 GB RAM, CPU only` · `GPU-assisted`.
+
+Metrics per 10 minutes of source video: processing time, peak RAM, CPU usage, disk required, model download sizes, offline/air-gapped (yes/no/partial). Runner: `python benchmarks/run_benchmark.py --source VIDEO --tier "8 GB RAM, CPU only" --out benchmarks/results/run.json` (measures the local speech stage: ffmpeg extract + sherpa-onnx transcribe; fields in `benchmarks/results.schema.json`). **No measured results are published yet — all cells are `pending benchmark run`.** Until runs land, treat 8 GB RAM as the practical recommendation and 4 GB as "try and report back".
+
+Offline behaviour: speech models download once, then run locally. Moment selection needs an AI provider — fully offline is possible with a local provider (Ollama/LM Studio/custom) after downloads; impossible with hosted APIs. Hence offline/air-gapped = `partial` generally.
+
+## Quality evals
+
+Protocol, rubric and templates: `evals/README.md`, `evals/config.example.json`, `evals/results_template.csv`. Dimensions: highlight relevance, caption accuracy (WER or quoted errors), face tracking, clip quality, processing time, hardware requirements, total cost — on identical, hash-identified sources with recorded tool versions/plans, ideally blind-scored. **No comparative scores are published; templates ship empty.** Unknown Clipper's own 0–100 virality scores are not comparative evidence.
+
+## Limits (self-hosted ≠ unlimited)
+
+- Default active-job cap: 5 videos per user (`UNKNOWN_CLIPPER_MAX_JOBS_PER_USER=5`; `0` removes the explicit cap). CPU/memory/disk/live-render limits always apply.
+- With accounts on, default non-admin policy: 3 source videos per calendar month and a 1-hour source-duration limit. Admins and local-owner (no-accounts) mode are exempt; an admin can change the policy; 0 = deliberately unlimited for that limit.
+- Upload-size/length/recording/creator/storage env caps are unlimited unless set in `.env`; request sizes are always capped.
+
+## Settings that matter first
+
+All settings are environment variables, normally in `.env` (see `.env.example`). Highlights:
+
+| Setting | Purpose |
+| --- | --- |
+| `UNKNOWN_CLIPPER_AI_PROVIDER`, `UNKNOWN_CLIPPER_AI_MODELS`, `UNKNOWN_CLIPPER_AI_KEY` | AI provider/models/key (no key for local providers); `UNKNOWN_CLIPPER_AI_BASE_URL` for `custom` |
+| `UNKNOWN_CLIPPER_AI_AHEAD` | Video parts picked concurrently (default 3, clamped 1–8) |
+| `UNKNOWN_CLIPPER_ACCOUNTS` | `1` = everyone signs in; required on shared servers |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | YouTube connection + Google sign-in (or Admin → Connected apps) |
+| `UNKNOWN_CLIPPER_IG_APP_ID/SECRET/CONFIG_ID`, `UNKNOWN_CLIPPER_TIKTOK_CLIENT_KEY/SECRET` | Instagram/TikTok posting apps |
+| `UNKNOWN_CLIPPER_SMTP_HOST/USER/PASSWORD`, `UNKNOWN_CLIPPER_MAIL_FROM` | Confirmation/password email |
+| `UNKNOWN_CLIPPER_DATA` | Data folder (default `./data`): videos, clips, DB, models; drive-full guard stops new videos |
+| `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS` | `1` opts into automatic ClamAV/WARP install on apt Linux (default off) |
+| `UNKNOWN_CLIPPER_UPDATE_CHECK` | `0` disables the GitHub update check |
+| `UNKNOWN_CLIPPER_YT_COOKIES` | Optional server-wide fallback Netscape cookies path; per-user cookies win |
+| `UNKNOWN_CLIPPER_ASR_PROVIDER`, `UNKNOWN_CLIPPER_ASR_URL`, `UNKNOWN_CLIPPER_ASR_BATCH` | Optional CUDA/remote ASR worker |
+| `UNKNOWN_CLIPPER_URL`, `UNKNOWN_CLIPPER_MCP_TOKEN` | MCP server client settings (never commit the token) |
+
+`.env`, secrets and user data are git-ignored. Never commit them.
+
+## YouTube cookies
+
+Per-user cookies in Settings → YouTube cookies (JSON extractor export — array or `{"cookies":[...]}` — or Netscape TXT; normalized to a private per-user `yt_cookies.txt`, mode 0600; never sent back to the browser). Page HTML pasted by accident is refused and cleared (v1.4.2); good cookies autosave on paste/load (v1.4.1). User cookies take precedence over `UNKNOWN_CLIPPER_YT_COOKIES`. "Remove saved cookies" returns to the fallback.
+
+## Server tools (opt-in)
+
+ClamAV and Cloudflare WARP installation is OFF by default (`UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1` opts in on apt Linux, or run `sudo bash install-tools.sh`; admins manage under Admin → Server tools). Built-in upload checks always apply (header/kind/ffprobe verification, real-video-stream requirement); non-admin uploads also get a `clamscan` pass when installed. ClamAV is not infallible. The Compose `security` profile is an optional sidecar the app does not automatically use.
+
+## Updating
+
+The dashboard checks GitHub about once a minute. Admin → Updates: **Update now** or **Update automatically** (off by default). Hand-changed code is backed up (`backups/<stamp>_preupdate/`) and merged back; conflicts keep the new version and say where the old one went; `.env`/keys/clips untouched. Terminal alternative: `git pull && pip install -r requirements.txt` then restart (Docker: `git pull && docker compose up -d --build`). `UNKNOWN_CLIPPER_UPDATE_CHECK=0` disables checks.
+
+## Security posture
+
+Local-owner mode listens on 127.0.0.1 only, refuses cross-site changes, answers only to its own host. Public deployment ⇒ `UNKNOWN_CLIPPER_ACCOUNTS=1` + HTTPS. Passwords: salted scrypt hashes; sessions are random tokens stored hashed, cookies HTTP-only; identity always comes from the session; only known video sites are fetched; transcript text is treated as data for the AI. Vulnerability reporting: `SECURITY.md` (private). Responsible use: clip only what you own or may use, and follow source/platform terms.
+
+## Distribution and releases
+
+- Source install (reference) and Docker Compose are supported today.
+- GitHub Releases: tags `v1.0`–`v1.4.3` exist; `.github/workflows/release-packages.yml` (stub) publishes zip/tar.gz source archives + `SHA256SUMS.txt` on `v*` tags. Ready-to-install desktop builds: `[Planned]` (Roadmap item 2) — not published yet.
+- Changes: `CHANGELOG.md`. Contributing: `CONTRIBUTING.md`. Conduct: `CODE_OF_CONDUCT.md`.
+
+## Roadmap (in order)
+
+1. Benchmark dashboard + runner — runner exists in `benchmarks/`; measured results pending.
+2. One-click install/setup `[Planned]`.
+3. AI clip-quality eval suite — harness exists in `evals/`; measured scores pending.
+4. Before/after + 60-second demo assets `[Planned]`.
+5. Community contributions & testimonials `[Planned]` (contributions welcome now; testimonials only when real).
+
+## Code map
+
+| Path | What |
+| --- | --- |
+| `studio/` | FastAPI server, clip pipeline, live recording, accounts |
+| `studio/ai.py` | Provider vault + AI calls |
+| `studio/fetch_model.py` | Speech-model registry (`MODELS`) and one-time downloads |
+| `studio/transcribe.py` | Local transcription (`transcribe(audio, lang=...)`, sherpa-onnx pools, optional remote ASR) |
+| `studio/unknown_clips.py` | Three-pass clip selection/scoring/verification |
+| `studio/editing.py`, `studio/exports.py`, `studio/virality.py` | Non-destructive cuts, SRT/XML exports, virality metadata |
+| `studio/broll.py`, `studio/track.py`, `studio/autostyle.py`, `studio/music.py` | Approved B-roll/effects, follow-the-speaker, Auto styles, per-clip music |
+| `studio/brain.py` | Clip prompts; `CAP_LANGS` caption-language registry |
+| `mcp_server/` | Optional FastMCP wrapper (see `mcp_server/README.md`) |
+| `web/` | Landing/sign-in/app/admin pages (plain HTML/CSS/JS, no build step) |
+| `bot/` | Discord bot (see `bot/README.md`) |
+| `benchmarks/`, `evals/` | Hardware benchmark runner/schema; clip-quality eval harness |
+| `Dockerfile`, `docker-compose.yml` | Python 3.11 image; app/bot/mcp/security profiles |
+
+Stack: Python 3.10+, FastAPI, SQLAlchemy, ffmpeg/ffprobe, yt-dlp, sherpa-onnx, NumPy, OpenCV, Pillow, soundfile.
+
+## Repository
+
+https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER — homepage https://unknownclipping.dpdns.org — upstream: https://github.com/haziqahmedqasmi/PeakCut

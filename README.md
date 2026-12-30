@@ -5,6 +5,14 @@
 **Unknown Clipper turns long videos and live streams into captioned 9:16 clips for Shorts, Reels and TikTok.**
 **It is free, open-source and self-hosted, built on [PeakCut](https://github.com/haziqahmedqasmi/PeakCut), with a multi-key AI vault, Discord bot and flexible deployment options.**
 
+## Professional AI clipping. Ordinary hardware.
+
+Unknown Clipper is a free, open-source (MIT), local-first AI clipper made for ordinary PCs: no subscription, no cloud queue, no mandatory GPU. Speech is transcribed on your own machine, an AI (hosted, or a local model such as Ollama) picks the moments, and you get captioned 9:16 clips for Shorts, Reels and TikTok.
+
+- [Hardware benchmarks](benchmarks/README.md) — run them on your machine; published results are marked pending until real runs land
+- [Clip-quality evals](evals/README.md) — how clip quality is compared, with no scores published before measured runs
+- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
+
 Repository: https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER
 
 ## Previews
@@ -91,6 +99,73 @@ The bot reaches the app at `http://app:8765` by default; set `UNKNOWN_CLIPPER_UR
 - **No automatic watermark.** The renderer does not add an Unknown Clipper watermark by default. Campaign logos and overlay text are optional, user-added branding rather than an automatic watermark.
 - **No sign-in on your own computer.** The default dashboard opens directly. On a shared server, enable accounts for email/Google sign-in and an admin dashboard.
 
+## See it in 60 seconds
+
+1. Paste a YouTube, Twitch or Kick link (or upload a file) on the dashboard.
+2. Pick the spoken language and a layout or style, then start the job.
+3. Unknown Clipper transcribes the audio locally, the AI picks the moments that would hold a stranger's attention, and captioned 9:16 clips appear with hooks, titles, descriptions and hashtags.
+4. Download a clip, trim it word-by-word in the Studio, export SRT/XML if you need it, or post it to a connected account.
+
+> **Demo assets pending.** The 60-second demo video/GIF and before-and-after clips are Roadmap item 4 (see [Roadmap](#roadmap)) and are not published yet. Until they land, the honest demo is the [Quick start](#quick-start) below plus the real screenshots above — no fabricated demo media is linked from this page.
+
+## Unknown Clipper vs OpusClip and other hosted AI clippers
+
+Hosted tools such as OpusClip sell convenience and cloud processing. Unknown Clipper sells control: you run it, on hardware you already own. Plans, prices and features on hosted services change often — check the vendor's current offer before comparing. Unknown Clipper publishes **no comparative quality scores** until the [eval harness](evals/README.md) has measured runs on identical sources.
+
+| Capability | Unknown Clipper | Hosted AI clippers (verify current terms) |
+| --- | --- | --- |
+| Cost model | Free and open-source (MIT). You pay only your chosen AI provider's usage (or nothing with a local model); no Unknown Clipper subscription | Subscription plans; cloud credits/processing included per plan |
+| Where it runs | Your PC or server; speech-to-text is local; Docker and bare-metal installs | Vendor's cloud; upload your video to their servers |
+| Hardware | Designed for ordinary PCs — see the [hardware tiers](#hardware-ordinary-hardware-is-the-point); a GPU is optional, never required | Any browser-capable device; the vendor's GPUs do the work |
+| Speech languages | English by default; Arabic, Hindi and Russian models available | Varies by plan/vendor; check the current language list |
+| Caption languages | English, Urdu script, Roman Urdu/Hinglish, Roman Hindi, Hindi, Spanish, Portuguese, French, German, Italian, Indonesian, Turkish, Russian and Vietnamese (`studio/brain.py` `CAP_LANGS`), word timings preserved | Varies; Roman Urdu/Hinglish captions are a specialty here |
+| Watermark | None by default; branding is opt-in and yours | Depends on plan; free tiers often watermark (verify) |
+| Editing & exports | Studio word-level cuts, B-roll with approval, background music, SRT + Premiere xmeml + Resolve FCPXML exports | Varies by plan; editor integrations differ |
+| Source code | Open source; self-host, fork, audit | Closed hosted service |
+| Availability | Your machine must stay on while it works; you own the queue and the data | Available anywhere; vendor uptime and limits apply |
+
+Comparable free/open alternatives to evaluate alongside Unknown Clipper: PeakCut (the upstream this fork builds on) and other self-hosted `ffmpeg`/`yt-dlp` pipelines. The [eval harness](evals/README.md) is the place comparative numbers will come from — measured, or not at all.
+
+## Hardware: ordinary hardware is the point
+
+Unknown Clipper's speech recognition runs locally (sherpa-onnx), so a normal laptop can do the heavy lifting; a GPU only speeds parts up. These five tiers are the project's benchmark targets. **No measured results are published yet** — the tables below are the template the [benchmark runner](benchmarks/README.md) fills in. Until measured runs land, treat **8 GB RAM** as the practical recommendation and the 4 GB tier as "try it and report back" rather than a promise.
+
+| Tier | What to expect | Status |
+| --- | --- | --- |
+| 4 GB RAM, CPU only | Minimum to try; close other apps while it works | `pending benchmark run` |
+| 8 GB RAM, CPU only | Practical starting point for ordinary hardware | `pending benchmark run` |
+| 8 GB RAM + integrated graphics | Intel Quick Sync rendering is tried automatically when the CPU supports it | `pending benchmark run` |
+| 16 GB RAM, CPU only | Comfortable headroom for long videos and live recording | `pending benchmark run` |
+| GPU-assisted | Optional CUDA speech recognition via `UNKNOWN_CLIPPER_ASR_PROVIDER=cuda` or the ASR worker | `pending benchmark run` |
+
+### Benchmark metrics (per 10 minutes of source video)
+
+Measured with [`benchmarks/run_benchmark.py`](benchmarks/README.md) on identical source audio:
+
+| Metric | 4 GB RAM, CPU only | 8 GB RAM, CPU only | 8 GB RAM + integrated graphics | 16 GB RAM, CPU only | GPU-assisted |
+| --- | --- | --- | --- | --- | --- |
+| Processing time | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` |
+| Peak RAM | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` |
+| CPU usage | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` |
+| Disk required | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` | `pending benchmark run` |
+| Model download size | English ≈ 480 MB (one-time, all tiers) | English ≈ 480 MB (one-time, all tiers) | English ≈ 480 MB (one-time, all tiers) | English ≈ 480 MB (one-time, all tiers) | English ≈ 480 MB (one-time, all tiers) |
+| Offline / air-gapped | Partial: speech is local; moment selection needs an AI provider — a local Ollama/LM Studio/custom model can run fully offline, a hosted API cannot | Partial (same) | Partial (same) | Partial (same) | Partial (same) |
+
+One-time speech-model downloads (fetched once, then reused offline): English Parakeet TDT 0.6B v2 (NVIDIA, CC-BY-4.0, ≈480 MB), Arabic FastConformer (NVIDIA, CC-BY-4.0, ≈107 MB), Hindi Whisper small (OpenAI, MIT, ≈640 MB), Russian GigaAM v3 (Sber, MIT, ≈170 MB, downloaded only when asked for). Run the numbers on your own machine:
+
+```bash
+python benchmarks/run_benchmark.py --source your-video.mp4 --tier "8 GB RAM, CPU only" --out benchmarks/results/my-run.json
+```
+
+## Getting Unknown Clipper
+
+| Way | What you get | Notes |
+| --- | --- | --- |
+| Source install ([Quick start](#quick-start)) | The full app from this repository, Python 3.10+ and `ffmpeg` | The reference way to run; updates itself from Admin → Updates |
+| Docker ([Run with Docker](#run-with-docker)) | The same app in a container (Python 3.11 image) | Good for servers; update with `git pull && docker compose up -d --build` |
+| GitHub Releases | Tagged source packages with SHA-256 checksums for `v1.0`–`v1.4.3` and later | Built by [`.github/workflows/release-packages.yml`](.github/workflows/release-packages.yml) |
+| Ready-to-install desktop builds | — | `[Planned]` Roadmap item 2 (one-click install/setup); nothing to download yet |
+
 ## Unknown Clipper vs PeakCut
 
 The PeakCut column describes the current [upstream PeakCut repository](https://github.com/haziqahmedqasmi/PeakCut) and its README; upstream features can change. Unknown Clipper is a fork, so shared capabilities are marked as shared rather than presented as unique.
@@ -102,8 +177,8 @@ The PeakCut column describes the current [upstream PeakCut repository](https://g
 | Discord bot | Included in `bot/` with status, job, linking and alert commands | Not listed in the current upstream README |
 | Roman Urdu / Roman Hindi captions | Explicit Roman-letter/Hinglish caption support with word timings preserved | Roman-letter/Hinglish support is present in upstream code at the audited commit |
 | Arabic speech | Arabic speech model is supported; captions default to English | Arabic speech and English captions are documented |
-| Russian speech / Cyrillic captions | Not ported in this fork | Upstream documents Russian speech and includes Cyrillic caption/font support |
-| Vietnamese captions | Not ported in this fork | Upstream code includes Vietnamese caption and font support |
+| Russian speech / Cyrillic captions | Supported in this fork: GigaAM v3 speech model (downloaded only when asked for) and Cyrillic caption words drawn with fonts that have its letters | Upstream documents Russian speech and includes Cyrillic caption/font support |
+| Vietnamese captions | Supported in this fork: `vi` caption language drawn with the bundled Be Vietnam Pro font | Upstream code includes Vietnamese caption and font support |
 | Buffered vision review | Optional frame + transcript review with two approvals | Optional buffered quality review is documented |
 | ClamAV / Cloudflare WARP | Opt-in installation with `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1`, or run `install-tools.sh` manually | Not listed in the current upstream README |
 | Text-Based Editing | Clickable word timestamps, reversible word/phrase strike-through cuts, non-destructive FFmpeg re-rendering and realigned captions | Upstream mentions Studio cuts, text and music, but not this word-level reversible workflow |
@@ -189,7 +264,7 @@ With accounts enabled, the default non-admin clipping policy is **three source v
 
 Unknown Clipper hears English by default. To clip Arabic speech, add the Arabic speech model once in **Settings → Speech models** (about 107 MB), or choose Arabic under Options when adding a video and Unknown Clipper offers to download it. Set a creator's language on their Setup page so live recordings use it too. It understands Modern Standard Arabic and everyday dialects, and the AI turns English words mixed into Arabic speech back into English. Captions on Arabic clips are English by default.
 
-Roman Urdu and Roman Hindi (Hinglish) captions preserve the spoken words and their timings instead of translating them into English. Urdu and Hindi script captions, plus translations into the other caption languages listed in the app, are also supported. **Urdu-script captions do not mean native Urdu speech recognition**: the current speech-model list contains English, Arabic and Hindi only. Arabic is not currently one of the Arabic-script caption output choices; it is handled through speech recognition and English captions.
+Roman Urdu and Roman Hindi (Hinglish) captions preserve the spoken words and their timings instead of translating them into English. Urdu and Hindi script captions, plus translations into the other caption languages listed in the app, are also supported. **Urdu-script captions do not mean native Urdu speech recognition**: the current speech-model list contains English, Arabic, Hindi and Russian. Arabic is not currently one of the Arabic-script caption output choices; it is handled through speech recognition and English captions.
 
 ## Settings
 
@@ -371,6 +446,16 @@ Passwords are stored only as salted scrypt hashes. Sessions are random tokens st
 
 Clip videos you made, or have permission to use. You are responsible for the rights to what you download, clip and post, and for following the terms of the sites you fetch from and post to.
 
+## Roadmap
+
+In this order:
+
+1. **Benchmark dashboard + runner** — [`benchmarks/run_benchmark.py`](benchmarks/README.md) exists; measured results per tier are `pending benchmark run` until people publish runs.
+2. **One-click install/setup** — `[Planned]` ready-to-install builds and a guided first-run setup, so beginners do not need a terminal.
+3. **AI clip-quality eval suite** — [`evals/`](evals/README.md) harness exists; comparative scores are published only after measured runs on identical sources.
+4. **Before/after + 60-second demo assets** — `[Planned]` a real demo video/GIF and before-and-after clips (see [See it in 60 seconds](#see-it-in-60-seconds)).
+5. **Community contributions & testimonials** — `[Planned]` contributions welcome now via [CONTRIBUTING.md](CONTRIBUTING.md); testimonials are published only when real users provide them.
+
 ## FAQ
 
 ### Can I run Unknown Clipper without an AI API key?
@@ -383,7 +468,7 @@ Unknown Clipper is a PeakCut fork with Unknown Clipper naming and environment va
 
 ### Does Unknown Clipper support Roman Urdu, Roman Hindi, and Arabic captions?
 
-It supports **Roman Urdu and Roman Hindi (Hinglish)** captions with word timings preserved, plus **Urdu-script** and Hindi-script caption options. It does **not** currently include a native Urdu speech-recognition model; the speech models are English, Arabic and Hindi. It supports **Arabic speech**, but Arabic clips currently produce **English captions by default**, not Arabic-script captions.
+It supports **Roman Urdu and Roman Hindi (Hinglish)** captions with word timings preserved, plus **Urdu-script** and Hindi-script caption options. It does **not** currently include a native Urdu speech-recognition model; the speech models are English, Arabic, Hindi and Russian. It supports **Arabic speech**, but Arabic clips currently produce **English captions by default**, not Arabic-script captions.
 
 ### How does multi-key AI failover work?
 

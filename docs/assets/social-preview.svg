@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="Unknown Clipper — Professional AI clipping. Ordinary hardware.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#152a4a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect x="0" y="588" width="1280" height="6" fill="url(#accent)"/>
+  <!-- simple clip glyph -->
+  <g transform="translate(96,84)">
+    <rect x="0" y="0" width="150" height="150" rx="28" fill="none" stroke="url(#accent)" stroke-width="10"/>
+    <rect x="34" y="34" width="82" height="82" rx="14" fill="url(#accent)" opacity="0.9"/>
+    <circle cx="75" cy="75" r="10" fill="#0b1220"/>
+  </g>
+  <text x="286" y="168" font-family="Segoe UI, Arial, sans-serif" font-size="84" font-weight="700" fill="#f8fafc">Unknown Clipper</text>
+  <text x="100" y="292" font-family="Segoe UI, Arial, sans-serif" font-size="54" font-weight="600" fill="url(#accent)">Professional AI clipping. Ordinary hardware.</text>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="34" fill="#cbd5e1">
+    <text x="100" y="382">✓ Free &amp; open-source (MIT) · self-hosted</text>
+    <text x="100" y="434">✓ Local speech models — no subscription, no mandatory GPU</text>
+    <text x="100" y="486">✓ Long videos &amp; streams → captioned Shorts / Reels / TikTok</text>
+  </g>
+  <text x="100" y="556" font-family="Segoe UI, Arial, sans-serif" font-size="28" fill="#94a3b8">github.com/Ibrahimijaz786/UNKNOWN-CLIPPER</text>
+</svg>
