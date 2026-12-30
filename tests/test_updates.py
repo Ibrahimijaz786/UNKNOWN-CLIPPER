@@ -220,6 +220,7 @@ class PreserveLocalTests(unittest.TestCase):
         self.assertEqual((self.work / "a.txt").read_text(encoding="utf-8"), "a3\n")
         self.assertEqual((self.work / "b.txt").read_text(encoding="utf-8"), "b-local-2\n")
         self.assertEqual(_run_git(self.work, "status", "--porcelain"), "")
+        self.assertEqual(updates._inst["upstream"], _run_git(self.work, "rev-parse", "origin/main"))   # remembered for the check, even though HEAD kept the hand-made change
 
     def test_identical_changes_leave_head_on_upstream(self):
         """Hand-made changes that match the new version exactly must not leave a phantom update behind:

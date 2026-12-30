@@ -439,11 +439,12 @@ def _download():
         _merge_back(branch)                         # put the hand-made changes back before giving up
         raise
     new = _git("rev-parse", "HEAD", timeout=30)
-    _inst["upstream"] = new
+    upstream_sha = _git("rev-parse", "origin/" + BRANCH, timeout=30)   # after a merge-pull HEAD is a local merge commit: upstream is origin's own sha
+    _inst["upstream"] = upstream_sha
     if new == old and not branch:
         return new != RUNNING                       # already downloaded earlier: only a restart is left
     try:
-        if new != old and _git("diff", "--name-only", old, new, "--", "requirements.txt", timeout=60):
+        if new != old and _git("diff", "--name-only", old, upstream_sha, "--", "requirements.txt", timeout=60):
             _inst["doing"] = "Installing what it needs"
             r = subprocess.run([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"], cwd=config.ROOT,
                                capture_output=True, text=True, timeout=1800)
@@ -451,8 +452,8 @@ def _download():
                 raise RuntimeError("Installing the requirements failed: " + (r.stderr or "").strip()[-200:])
         if branch and _merge_back(branch):
             try:
-                if _git("rev-parse", "HEAD^{tree}", timeout=30) == _git("rev-parse", new + "^{tree}", timeout=30):
-                    _git("reset", "--hard", new, timeout=60)   # the hand-made changes were identical to the new version: stay exactly on it, so the next check sees "up to date", not a phantom update
+                if _git("rev-parse", "HEAD^{tree}", timeout=30) == _git("rev-parse", upstream_sha + "^{tree}", timeout=30):
+                    _git("reset", "--hard", upstream_sha, timeout=60)   # the hand-made changes were identical to the new version: stay exactly on it, so the next check sees "up to date", not a phantom update
             except Exception:  # noqa: BLE001 - staying on the merge commit is fine too
                 pass
         _inst["doing"] = "Checking the new version"
