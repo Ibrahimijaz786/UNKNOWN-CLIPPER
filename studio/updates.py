@@ -239,7 +239,8 @@ def _git_out(*args, timeout=300) -> str:
     r = subprocess.run(["git", *args], cwd=config.ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0",
                        "GIT_AUTHOR_NAME": "Unknown Clipper", "GIT_AUTHOR_EMAIL": "updates@unknown-clipper.local",
-                       "GIT_COMMITTER_NAME": "Unknown Clipper", "GIT_COMMITTER_EMAIL": "updates@unknown-clipper.local"})
+                       "GIT_COMMITTER_NAME": "Unknown Clipper", "GIT_COMMITTER_EMAIL": "updates@unknown-clipper.local",
+                       "GIT_EDITOR": "true"})
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or "git failed")
     return r.stdout
@@ -364,7 +365,7 @@ def _merge_back(branch: str) -> bool:
     _inst["doing"] = "Putting your changed files back"
     r = subprocess.run(["git", "merge", "--no-edit", branch], cwd=config.ROOT, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=300,
-                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0",
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": "true",
                             "GIT_AUTHOR_NAME": "Unknown Clipper", "GIT_AUTHOR_EMAIL": "updates@unknown-clipper.local",
                             "GIT_COMMITTER_NAME": "Unknown Clipper", "GIT_COMMITTER_EMAIL": "updates@unknown-clipper.local"})
     if r.returncode != 0:
@@ -413,7 +414,7 @@ def _download():
     _inst["doing"] = "Downloading the new version"
     try:
         _clear_untracked_collisions(old, dest)
-        _git("pull", "--quiet", timeout=600)        # a merge, not --ff-only: a copy that kept its changed files can update again next time
+        _git("pull", "--no-rebase", "--quiet", timeout=600)   # an explicit merge (not --ff-only): a copy that kept its changed files has diverged, and must be able to update again next time
     except Exception:
         _abort_merge()
         _merge_back(branch)                         # put the hand-made changes back before giving up

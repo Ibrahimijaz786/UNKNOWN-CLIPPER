@@ -203,6 +203,24 @@ class PreserveLocalTests(unittest.TestCase):
         self.assertEqual((self.work / "c.txt").read_text(encoding="utf-8"), "c-same\n")
         self.assertEqual(_run_git(self.work, "status", "--porcelain"), "")
 
+    def test_second_update_after_changes_were_merged_back(self):
+        """Keeping hand-made changes leaves this copy ahead of upstream (a merge commit): the next update must
+        still work, merging the new upstream in instead of refusing to fast-forward."""
+        self._upstream("a.txt", "a2\n")
+        (self.work / "b.txt").write_text("b-local\n", encoding="utf-8")
+        self.assertTrue(updates._download())
+        merged_head = _run_git(self.work, "rev-parse", "HEAD")
+        (self.work / "a.txt").write_text("a3\n", encoding="utf-8")          # upstream moves on again
+        _run_git(self.work, "add", "-A")
+        _run_git(self.work, "commit", "-m", "v3")
+        _run_git(self.work, "push", "origin", "main")
+        _run_git(self.work, "reset", "--hard", merged_head)                  # this copy stays where it was
+        (self.work / "b.txt").write_text("b-local-2\n", encoding="utf-8")   # and is changed by hand again
+        self.assertTrue(updates._download())
+        self.assertEqual((self.work / "a.txt").read_text(encoding="utf-8"), "a3\n")
+        self.assertEqual((self.work / "b.txt").read_text(encoding="utf-8"), "b-local-2\n")
+        self.assertEqual(_run_git(self.work, "status", "--porcelain"), "")
+
     def test_clean_copy_updates_as_before(self):
         self._upstream("a.txt", "a2\n")
         self.assertTrue(updates._download())
