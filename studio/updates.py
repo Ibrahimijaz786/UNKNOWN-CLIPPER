@@ -142,6 +142,42 @@ def _settings_file():
     return config.DATA_DIR / "update.json"
 
 
+def _outcome_file():
+    return config.DATA_DIR / "update_outcome.json"
+
+
+def _save_outcome():
+    """Remember how an update turned out, in a file: the restart replaces this process, so memory alone would
+    forget the outcome (for example where the hand-made changes were backed up) before the page can show it."""
+    try:
+        version = _git("rev-parse", "HEAD", timeout=30)     # the version about to run (after any merge-back)
+    except Exception:  # noqa: BLE001
+        version = RUNNING
+    try:
+        _outcome_file().write_text(json.dumps({"note": _inst.get("note", ""), "version": version,
+                                                "at": time.time()}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _clear_outcome():
+    try:
+        _outcome_file().unlink()
+    except OSError:
+        pass
+
+
+def _saved_outcome() -> dict:
+    """The last update's outcome, while it is still about this running version and still fresh."""
+    try:
+        d = json.loads(_outcome_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if isinstance(d, dict) and d.get("version") == RUNNING and time.time() - float(d.get("at") or 0) < 3600:
+        return d
+    return {}
+
+
 def auto_on() -> bool:
     try:
         return bool(json.loads(_settings_file().read_text(encoding="utf-8")).get("auto"))
@@ -246,8 +282,11 @@ def display_version() -> str:
 
 def state() -> dict:
     ok, why = can_install()
+    note = _inst.get("note", "")
+    if not note and not _inst["doing"] and not _inst["error"]:
+        note = _saved_outcome().get("note", "")     # fresh memory after an update's restart: the file remembers
     return {"can": ok, "why": why, "auto": auto_on(), "doing": _inst["doing"], "error": _inst["error"],
-            "restart": _inst["restart"], "note": _inst.get("note", ""), "uptodate": bool(_inst.get("uptodate")),
+            "restart": _inst["restart"], "note": note, "uptodate": bool(_inst.get("uptodate")),
             "percent": next((n for start, n in STEPS if _inst["doing"].startswith(start)), 0),
             "version": display_version()}
 
@@ -425,6 +464,7 @@ def _install_locked():
     target = (_state["result"] or {}).get("latest", "")
     try:
         _inst.update(error="", doing="Getting ready", restart=False, note="", uptodate=False)
+        _clear_outcome()
         ok, why = can_install()
         if not ok:
             raise RuntimeError(why)
@@ -437,6 +477,7 @@ def _install_locked():
                 time.sleep(10)
             time.sleep(2)
             _inst["restart"] = True
+            _save_outcome()
             _restart()
         else:
             _inst["uptodate"] = True                # downloaded already: the running code is the latest
@@ -477,6 +518,7 @@ def install_soon():
     if _inst["doing"] or not _inst_lock.acquire(blocking=False):
         return False
     _inst.update(error="", doing="Getting ready", restart=False, note="", uptodate=False)
+    _clear_outcome()
     try:
         threading.Thread(target=_install_worker, daemon=True).start()
     except Exception:

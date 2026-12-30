@@ -1,4 +1,5 @@
 """Regression tests for the background Update now worker."""
+import json
 import subprocess
 import tempfile
 import threading
@@ -207,6 +208,42 @@ class PreserveLocalTests(unittest.TestCase):
         self.assertTrue(updates._download())
         self.assertEqual((self.work / "a.txt").read_text(encoding="utf-8"), "a2\n")
         self.assertEqual(self._preserved(), "")
+
+
+class OutcomeNoteTests(unittest.TestCase):
+    """After an update restarts the server, the outcome (e.g. where hand-made changes were backed up) is
+    remembered in a file, because the new process has fresh memory."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="uc-outcome-test-")
+        self.addCleanup(self.tmp.cleanup)
+        self.data = Path(self.tmp.name)
+        self.patches = [
+            mock.patch.object(config, "DATA_DIR", self.data),
+            mock.patch.object(updates, "RUNNING", "abc1234"),
+            mock.patch.object(updates, "_inst", {"doing": "", "error": "", "failed": "", "restart": False, "note": "", "uptodate": False}),
+        ]
+        for p in self.patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_saved_outcome_is_shown_by_a_fresh_process(self):
+        updates._inst["note"] = "Backed up to backups/x_preupdate."
+        with mock.patch.object(updates, "_git", return_value="abc1234"):
+            updates._save_outcome()
+        updates._inst["note"] = ""      # a fresh process after the restart
+        self.assertEqual(updates.state()["note"], "Backed up to backups/x_preupdate.")
+
+    def test_outcome_from_another_version_is_not_shown(self):
+        (self.data / "update_outcome.json").write_text(
+            json.dumps({"note": "old", "version": "zzz9999", "at": time.time()}), encoding="utf-8")
+        self.assertEqual(updates.state()["note"], "")
+
+    def test_clearing_removes_the_saved_outcome(self):
+        with mock.patch.object(updates, "_git", return_value="abc1234"):
+            updates._save_outcome()
+        updates._clear_outcome()
+        self.assertEqual(updates.state()["note"], "")
 
 if __name__ == "__main__":
     unittest.main()
