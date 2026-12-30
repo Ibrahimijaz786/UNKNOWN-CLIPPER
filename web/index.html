@@ -6852,15 +6852,15 @@ async function drawSettings() {
       const saved = r.has ? `<b>${r.count} cookies saved</b>${when ? ` \u00b7 updated ${esc(when)}` : ""}.` + (r.youtube ? "" : " None of them look like YouTube's \u2014 export them from youtube.com, not another site.")
         : "<b>No cookies saved.</b> Your downloads sign in with the server's shared cookies, if the server has any.";
       body.innerHTML = `<section class="set-sec"><h2>YouTube cookies</h2>
-        <p class="help">YouTube sometimes refuses this server's downloads with &ldquo;sign in to confirm you're not a bot&rdquo;. To get past that, save your own YouTube sign-in here: export your cookies from youtube.com in your browser (the <b>Get cookies.txt LOCALLY</b> extension saves them in Netscape format), then paste the file below or load it from disk. They are used only for <b>your</b> downloads and live clips, they stay private on this server, and they are never shown back to you.</p>
+        <p class="help">YouTube sometimes refuses this server's downloads with &ldquo;sign in to confirm you're not a bot&rdquo;. To get past that, save your own YouTube sign-in here: export your cookies from youtube.com in your browser, or load a JSON export from a cookie extractor. Both <b>JSON and Netscape cookies.txt</b> files are accepted; JSON is converted privately for downloads. They are used only for <b>your</b> downloads and live clips, they stay private on this server, and they are never shown back to you.</p>
         <div class="note" style="margin-top:14px">${ic(r.has ? "check" : "shield")}<span>${saved}</span></div>
-        <label class="f" style="margin-top:18px"><span>Your cookies.txt</span>
-          <textarea id="ytc_text" rows="9" spellcheck="false" autocomplete="off" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;1893456000&#9;VISITOR_INFO1_LIVE&#9;\u2026"></textarea></label>
-        <p class="help" style="margin-top:6px">Paste the whole file. Saving replaces any cookies you saved before; removing them goes back to the server's shared sign-in.</p>
-        <div class="row" style="margin-top:14px"><button class="btn" data-act="ytc-pick">${ic("folder")}Load cookies.txt\u2026</button>
+        <label class="f" style="margin-top:18px"><span>Your cookies JSON or TXT</span>
+          <textarea id="ytc_text" rows="9" spellcheck="false" autocomplete="off" placeholder="Paste JSON or Netscape cookies.txt content&#10;[&#10;  { &quot;domain&quot;: &quot;.youtube.com&quot;, &quot;name&quot;: &quot;SID&quot;, &quot;value&quot;: &quot;...&quot; }&#10;]</textarea></label>
+        <p class="help" style="margin-top:6px">Paste the whole JSON or TXT file. Saving replaces any cookies you saved before; removing them goes back to the server's shared sign-in.</p>
+        <div class="row" style="margin-top:14px"><button class="btn" data-act="ytc-pick">${ic("folder")}Load JSON or TXT\u2026</button>
           <button class="btn primary" data-act="ytc-save">${ic("check")}Save cookies</button>
           ${r.has ? `<button class="btn ghost" data-act="ytc-clear">${ic("trash")}Remove saved cookies</button>` : ""}</div>
-        <input type="file" id="ytc_file" accept=".txt,text/plain" hidden></section>`;
+        <input type="file" id="ytc_file" accept=".json,.txt,application/json,text/plain" hidden></section>`;
       const fi = $("#ytc_file"), ta = $("#ytc_text");
       if (fi && ta) fi.addEventListener("change", async () => {
         const f = fi.files && fi.files[0];
@@ -7637,7 +7637,7 @@ document.addEventListener("click", async e => {
     if (a === "ytc-pick") { const fi = $("#ytc_file"); if (fi) fi.click(); return; }
     if (a === "ytc-save") {
       const ta = $("#ytc_text"), content = ta ? ta.value : "";
-      if (!content.trim()) return toast("Paste your cookies first, then save.", "bad");
+      if (!content.trim()) return toast("Paste your cookies or choose a JSON/TXT file first, then save.", "bad");
       b.disabled = true;
       try {
         const r = await send("/api/settings/yt-cookies", {content});

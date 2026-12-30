@@ -1,4 +1,5 @@
 """A user's own YouTube cookies: parsed strictly, saved privately per user, never shared, cleared on demand."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,6 +17,17 @@ GOOD = (
     "# a comment\n"
     "garbage line without tabs\n"
 )
+
+EXTRACTOR_JSON = json.dumps([
+    {
+        "domain": ".youtube.com", "path": "/", "secure": True, "httpOnly": True,
+        "hostOnly": False, "expirationDate": 1893456000.75, "name": "SID", "value": "abc123",
+    },
+    {
+        "domain": "google.com", "path": "/", "secure": False, "httpOnly": False,
+        "hostOnly": True, "expirationDate": 0, "name": "NID", "value": "zzz",
+    },
+])
 
 
 class YtCookiesTests(unittest.TestCase):
@@ -49,6 +61,41 @@ class YtCookiesTests(unittest.TestCase):
             st = accounts.clear_yt_cookies()
             self.assertFalse(st["has"])
             self.assertIsNone(accounts.user_yt_cookiefile())
+
+    def test_accepts_extractor_json_and_converts_it_for_yt_dlp(self):
+        with ctx.as_user(self.uid):
+            st = accounts.set_yt_cookies(EXTRACTOR_JSON)
+            self.assertEqual(st["count"], 2)
+            self.assertTrue(st["youtube"])
+            path = accounts.user_yt_cookiefile()
+            self.assertTrue(path and Path(path).name == "yt_cookies.txt")
+            text = Path(path).read_text(encoding="utf-8")
+            self.assertIn("#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tabc123", text)
+            self.assertIn("google.com\tFALSE\t/\tFALSE\t0\tNID\tzzz", text)
+            self.assertNotIn("expirationDate", text)
+
+    def test_accepts_wrapped_json_and_json_objects_from_the_api(self):
+        wrapped = json.dumps({"cookies": [{
+            "domain": ".youtube.com", "name": "SID", "value": "abc123",
+            "expires": "2030-01-01T00:00:00Z", "secure": "true", "httpOnly": "true",
+        }]})
+        with ctx.as_user(self.uid):
+            st = accounts.set_yt_cookies(wrapped)
+            self.assertEqual(st["count"], 1)
+            text = Path(accounts.user_yt_cookiefile()).read_text(encoding="utf-8")
+            self.assertIn("#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tabc123", text)
+            # The route also accepts an already-decoded JSON content value.
+            st = accounts.set_yt_cookies(json.loads(EXTRACTOR_JSON))
+            self.assertEqual(st["count"], 2)
+
+    def test_invalid_json_does_not_replace_saved_cookies(self):
+        with ctx.as_user(self.uid):
+            accounts.set_yt_cookies(GOOD)
+            before = Path(accounts.user_yt_cookiefile()).read_bytes()
+            for bad in ("[{", '{"cookies": [}', '{"name":"SID","value":"x"}', "[]"):
+                with self.assertRaises(ValueError):
+                    accounts.set_yt_cookies(bad)
+                self.assertEqual(Path(accounts.user_yt_cookiefile()).read_bytes(), before)
 
     def test_rejects_anything_that_is_not_a_cookies_file(self):
         with ctx.as_user(self.uid):

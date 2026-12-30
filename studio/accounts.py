@@ -8,11 +8,13 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -320,9 +322,10 @@ def public_settings() -> dict:
 
 # ------------------------------------------------------------------ a user's own YouTube cookies
 # YouTube often refuses a server's downloads ("sign in to confirm you're not a bot") unless the request carries a
-# signed-in browser session. So a user may save their own cookies.txt (exported from youtube.com in their browser,
-# Netscape format) in Settings, YouTube cookies. It is kept in their accounts folder, readable by the app only,
-# never sent back to the browser, and used for their downloads and live resolves (see media.user_cookiefile).
+# signed-in browser session. So a user may save their own cookies in Settings, YouTube cookies, either as a
+# Netscape cookies.txt file or as JSON from a cookie extractor. JSON is converted to Netscape format for yt-dlp.
+# It is kept in their accounts folder, readable by the app only, never sent back to the browser, and used for
+# their downloads and live resolves (see media.user_cookiefile).
 YT_COOKIES_NAME = "yt_cookies.txt"
 YT_COOKIES_MAX = 240_000          # characters; the server already caps request bodies at 256 KB
 
@@ -357,6 +360,115 @@ def _cookie_lines(text: str) -> list:
     return out
 
 
+def _json_flag(value, default=False) -> bool:
+    """Read the boolean spellings used by browser-cookie JSON exporters."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes", "on"}:
+            return True
+        if normalized in {"false", "0", "no", "off", ""}:
+            return False
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    raise ValueError("Invalid boolean value in JSON cookies.")
+
+
+def _json_expiration(value) -> int:
+    """Convert numeric or ISO expirations to the Unix time used by Netscape files."""
+    if value is None or value == "":
+        return 0
+    if isinstance(value, bool):
+        raise ValueError("Invalid expiration in JSON cookies.")
+    if isinstance(value, str):
+        raw = value.strip()
+        try:
+            value = float(raw)
+        except ValueError:
+            try:
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                return max(0, int(parsed.timestamp()))
+            except (ValueError, OverflowError):
+                raise ValueError("Invalid expiration in JSON cookies.") from None
+    try:
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError
+        return max(0, int(number))
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("Invalid expiration in JSON cookies.") from None
+
+
+def _json_cookie_lines(data) -> list:
+    """Convert common extractor JSON exports to Netscape cookie lines.
+
+    EditThisCookie and similar tools commonly return either a list or an object
+    with a ``cookies`` list.  The stored representation remains Netscape because
+    yt-dlp's ``cookiefile`` option does not accept JSON directly.
+    """
+    if isinstance(data, dict) and "cookies" in data:
+        entries, defaults = data["cookies"], data
+    elif isinstance(data, dict) and "name" in data and "value" in data:
+        entries, defaults = [data], {}
+    elif isinstance(data, list):
+        entries, defaults = data, {}
+    else:
+        raise ValueError("JSON cookies must be an array or an object with a cookies array.")
+    if isinstance(entries, dict):
+        entries = [entries]
+    if not isinstance(entries, list):
+        raise ValueError("The cookies field in JSON must be an array.")
+
+    lines = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        domain = entry.get("domain", defaults.get("domain"))
+        name, value = entry.get("name"), entry.get("value")
+        if domain is None or name is None or value is None:
+            continue
+        domain, name, value = str(domain).strip(), str(name).strip(), str(value)
+        if not domain or not name or any(c in domain for c in " \t\r\n") or any(c in name + value for c in "\t\r\n"):
+            continue
+        domain_http_only = domain.startswith("#HttpOnly_")
+        if domain_http_only:
+            domain = domain[len("#HttpOnly_"):]
+        if not domain:
+            continue
+        path = str(entry.get("path", defaults.get("path", "/")) or "/").strip()
+        if not path.startswith("/") or any(c in path for c in "\t\r\n"):
+            continue
+        secure = _json_flag(entry.get("secure", defaults.get("secure")), False)
+        http_only = _json_flag(entry.get("httpOnly", entry.get("httponly", defaults.get("httpOnly", defaults.get("httponly")))), domain_http_only) or domain_http_only
+        host_value = entry.get("hostOnly", defaults.get("hostOnly"))
+        include_value = entry.get("includeSubdomains", defaults.get("includeSubdomains"))
+        if host_value is not None:
+            host_only = _json_flag(host_value, not domain.startswith("."))
+        elif include_value is not None:
+            host_only = not _json_flag(include_value, domain.startswith("."))
+        else:
+            host_only = not domain.startswith(".")
+        if host_only:
+            domain, include = domain.lstrip("."), "FALSE"
+        else:
+            if not domain.startswith("."):
+                domain = "." + domain
+            include = "TRUE"
+        expiry = entry.get("expirationDate", entry.get("expires", entry.get("expiry", entry.get(
+            "expiration", defaults.get("expirationDate", defaults.get("expires", 0))))))
+        expires = _json_expiration(expiry)
+        prefix = "#HttpOnly_" if http_only else ""
+        lines.append("\t".join((prefix + domain, include, path, "TRUE" if secure else "FALSE", str(expires), name, value)))
+    if not lines:
+        raise ValueError("No valid cookies were found in that JSON file. Use an extractor export with domain, name and value fields.")
+    return lines
+
+
 def _cookies_look_like_youtube(lines: list) -> bool:
     return any("youtube.com" in ln.split("\t", 1)[0] or "google.com" in ln.split("\t", 1)[0] for ln in lines)
 
@@ -375,13 +487,26 @@ def yt_cookies_status() -> dict:
 
 
 def set_yt_cookies(text) -> dict:
+    if isinstance(text, (dict, list)):
+        try:
+            text = json.dumps(text, ensure_ascii=False)
+        except (TypeError, ValueError):
+            raise ValueError("Those cookies could not be read as JSON.") from None
     if not isinstance(text, str) or not text.strip():
-        raise ValueError("Paste your cookies first, then save.")
+        raise ValueError("Paste your cookies or choose a JSON/TXT file first, then save.")
     if len(text) > YT_COOKIES_MAX:
-        raise ValueError("Those cookies are too big to save here. A cookies.txt exported from youtube.com is usually only a few thousand characters.")
-    lines = _cookie_lines(text)
+        raise ValueError("Those cookies are too big to save here. A JSON or cookies.txt export is usually only a few thousand characters.")
+    stripped = text.lstrip("\ufeff \t\r\n")
+    if stripped.startswith(("{", "[")):
+        try:
+            data = json.loads(stripped)
+        except (TypeError, ValueError):
+            raise ValueError("That JSON cookies file could not be read. Choose a valid extractor JSON export or a Netscape cookies.txt file.") from None
+        lines = _json_cookie_lines(data)
+    else:
+        lines = _cookie_lines(text)
     if not lines:
-        raise ValueError("That doesn't look like a cookies.txt file. Export your cookies from youtube.com in Netscape format (the \"Get cookies.txt LOCALLY\" browser extension does this), then paste the whole file here.")
+        raise ValueError("That doesn't look like a cookies file. Choose a JSON extractor export or a Netscape cookies.txt file exported from youtube.com.")
     p = _yt_cookies_path()
     if p is None:
         raise ValueError("Sign in first, then save your cookies.")

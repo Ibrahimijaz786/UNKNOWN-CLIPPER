@@ -2818,7 +2818,7 @@ def get_yt_cookies():
 @app.post("/api/settings/yt-cookies")
 def post_yt_cookies(body: dict = Body(...)):
     try:
-        return accounts.set_yt_cookies(str(body.get("content") or ""))
+        return accounts.set_yt_cookies(body.get("content") or "")
     except ValueError as e:
         raise HTTPException(400, str(e))
 
