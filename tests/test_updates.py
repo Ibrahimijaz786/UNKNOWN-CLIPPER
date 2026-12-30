@@ -221,6 +221,15 @@ class PreserveLocalTests(unittest.TestCase):
         self.assertEqual((self.work / "b.txt").read_text(encoding="utf-8"), "b-local-2\n")
         self.assertEqual(_run_git(self.work, "status", "--porcelain"), "")
 
+    def test_identical_changes_leave_head_on_upstream(self):
+        """Hand-made changes that match the new version exactly must not leave a phantom update behind:
+        this copy stays on the upstream commit itself."""
+        self._upstream("b.txt", "b2\n")
+        (self.work / "b.txt").write_text("b2\n", encoding="utf-8")   # the very same change, made by hand
+        self.assertTrue(updates._download())
+        self.assertEqual(_run_git(self.work, "rev-parse", "HEAD"), _run_git(self.work, "rev-parse", "origin/main"))
+        self.assertIn("preserved/", self._preserved())              # still kept safe, just not left diverged
+
     def test_clean_copy_updates_as_before(self):
         self._upstream("a.txt", "a2\n")
         self.assertTrue(updates._download())
@@ -262,6 +271,36 @@ class OutcomeNoteTests(unittest.TestCase):
             updates._save_outcome()
         updates._clear_outcome()
         self.assertEqual(updates.state()["note"], "")
+
+
+class LastUpstreamCheckTests(unittest.TestCase):
+    """A copy that kept hand-made changes on top of the newest version is up to date, not 'update available'
+    forever (its HEAD is a local commit GitHub has never seen, so the compare API cannot judge it)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="uc-lastupstream-test-")
+        self.addCleanup(self.tmp.cleanup)
+        self.data = Path(self.tmp.name)
+        self.patches = [
+            mock.patch.object(config, "DATA_DIR", self.data),
+            mock.patch.object(updates, "ON", True),
+            mock.patch.object(updates, "RUNNING", "localmerge0"),
+            mock.patch.object(updates, "newest", return_value="topsha2"),
+            mock.patch.object(updates, "_what_changed", return_value=None),
+            mock.patch.object(updates, "_state", {"checked": 0.0, "result": None, "seen": "", "notes": None}),
+        ]
+        for p in self.patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_remembered_upstream_means_up_to_date(self):
+        (self.data / "update_outcome.json").write_text(json.dumps({"upstream": "topsha2"}), encoding="utf-8")
+        self.assertIsNone(updates.check(force=True))
+
+    def test_without_a_remembered_upstream_it_reports_what_it_can(self):
+        found = updates.check(force=True)
+        self.assertIsNotNone(found)
+        self.assertIsNone(found["behind"])      # GitHub cannot compare against a local-only commit
 
 if __name__ == "__main__":
     unittest.main()

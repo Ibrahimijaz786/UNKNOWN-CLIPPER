@@ -110,6 +110,9 @@ def check(force: bool = False):
         if not top or top == here:
             _state.update(result=None, seen=top)
             return None
+        if top == _last_upstream():
+            _state.update(result=None, seen=top)   # hand-made changes kept on top of exactly this version: nothing new to fetch
+            return None
         if top != _state["seen"] or _state["notes"] is None:      # a commit not seen before: ask what it brought, once
             _state["seen"] = top
             try:
@@ -133,7 +136,7 @@ def latest():
 
 
 # ---------------------------------------------------------------- updating from the dashboard
-_inst = {"doing": "", "error": "", "failed": "", "restart": False, "note": "", "uptodate": False}  # step, last error, failed target, restart state, outcome note
+_inst = {"doing": "", "error": "", "failed": "", "restart": False, "note": "", "uptodate": False, "upstream": ""}  # step, error, failed target, restart/outcome, last upstream installed
 _idle = lambda: True                                 # noqa: E731 - set by the server: is nothing recording or being made?
 _inst_lock = threading.Lock()
 
@@ -155,7 +158,7 @@ def _save_outcome():
         version = RUNNING
     try:
         _outcome_file().write_text(json.dumps({"note": _inst.get("note", ""), "version": version,
-                                                "at": time.time()}), encoding="utf-8")
+                                                "upstream": _inst.get("upstream", ""), "at": time.time()}), encoding="utf-8")
     except OSError:
         pass
 
@@ -165,6 +168,17 @@ def _clear_outcome():
         _outcome_file().unlink()
     except OSError:
         pass
+
+
+def _last_upstream() -> str:
+    """The upstream commit the last update installed, if it was remembered. A copy that kept hand-made changes
+    on top of it has a HEAD GitHub has never seen, so the compare check alone would claim an update forever;
+    this is how check() knows the content is already exactly that version."""
+    try:
+        d = json.loads(_outcome_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return str(d.get("upstream") or "") if isinstance(d, dict) else ""
 
 
 def _saved_outcome() -> dict:
@@ -425,6 +439,7 @@ def _download():
         _merge_back(branch)                         # put the hand-made changes back before giving up
         raise
     new = _git("rev-parse", "HEAD", timeout=30)
+    _inst["upstream"] = new
     if new == old and not branch:
         return new != RUNNING                       # already downloaded earlier: only a restart is left
     try:
@@ -434,7 +449,12 @@ def _download():
                                capture_output=True, text=True, timeout=1800)
             if r.returncode != 0:
                 raise RuntimeError("Installing the requirements failed: " + (r.stderr or "").strip()[-200:])
-        _merge_back(branch)
+        if branch and _merge_back(branch):
+            try:
+                if _git("rev-parse", "HEAD^{tree}", timeout=30) == _git("rev-parse", new + "^{tree}", timeout=30):
+                    _git("reset", "--hard", new, timeout=60)   # the hand-made changes were identical to the new version: stay exactly on it, so the next check sees "up to date", not a phantom update
+            except Exception:  # noqa: BLE001 - staying on the merge commit is fine too
+                pass
         _inst["doing"] = "Checking the new version"
         _starts_ok()
     except Exception:
@@ -469,7 +489,7 @@ def _install_locked():
     """
     target = (_state["result"] or {}).get("latest", "")
     try:
-        _inst.update(error="", doing="Getting ready", restart=False, note="", uptodate=False)
+        _inst.update(error="", doing="Getting ready", restart=False, note="", uptodate=False, upstream="")
         _clear_outcome()
         ok, why = can_install()
         if not ok:
@@ -490,8 +510,11 @@ def _install_locked():
         # With auto-reload, _restart() returns after asking the reloader to
         # restart.  Otherwise a successful exec never returns to this process.
         _inst["doing"] = ""
-    except Exception as e:  # noqa: BLE001 - the admin page must see the reason
-        _inst.update(doing="", error=str(e)[:300], failed=target, restart=False)
+    except Exception as e:  # noqa: BLE001 - the admin page must see the reason, in plain words where possible
+        msg = " ".join(str(e).split())
+        if msg.lower().startswith(("error:", "fatal:")):
+            msg = msg.split(":", 1)[1].strip()
+        _inst.update(doing="", error=msg[:300], failed=target, restart=False)
 
 
 def _install_worker():
@@ -523,7 +546,7 @@ def install_soon():
     """
     if _inst["doing"] or not _inst_lock.acquire(blocking=False):
         return False
-    _inst.update(error="", doing="Getting ready", restart=False, note="", uptodate=False)
+    _inst.update(error="", doing="Getting ready", restart=False, note="", uptodate=False, upstream="")
     _clear_outcome()
     try:
         threading.Thread(target=_install_worker, daemon=True).start()
