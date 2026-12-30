@@ -222,11 +222,13 @@ def public(job) -> dict:
     for c in job["clips"]:
         if c.get("status") == "dropped":
             continue
-        item = {k: v for k, v in c.items() if k not in ("src", "fixed_words", "fixed_for", "heard", "trans_words", "trans_for", "edit_words", "render_extras", "render_script", "render_cap_lang", "render_hook")}
+        item = {k: v for k, v in c.items() if k not in ("src", "fixed_words", "fixed_for", "heard", "trans_words", "trans_for", "edit_words", "render_extras", "render_script", "render_cap_lang", "render_hook", "music_file")}
         if isinstance(item.get("broll"), list):
             # B-roll media paths are server paths: the page only needs to know media is attached.
             item["broll"] = [{k: v for k, v in s.items() if k != "path"} | {"has_media": bool(s.get("path"))}
                              if isinstance(s, dict) else s for s in item["broll"]]
+        # The uploaded song's file name is a server path too: the page gets its read-out name and whether there is one.
+        item["has_music"] = bool(c.get("music_lib") or c.get("music_file"))
         # Older job files get the same safe virality defaults without a migration or an AI call.
         item.update(virality.with_defaults(item))
         # New renders carry clip-local words. Older clips are fetched once by
@@ -467,7 +469,12 @@ def _create(source: dict, options: dict, enqueue=True, creator=None, kind="video
     picked = clean_options(options)
     opts = {**base, **picked}
     # the look of its clips: the template picked for this video, else the streamer's, else the account's default
-    opts["template"], opts["look"] = templates.pick(opts.get("template"), c)
+    # Auto: the AI picks a ready-made look from a picture of the video when it starts (_auto_style); until then,
+    # and if that fails, the usual look
+    auto = opts.get("template") == templates.AUTO_ID
+    opts["template"], opts["look"] = templates.pick(None if auto else opts.get("template"), c)
+    if auto:
+        opts.update(template=templates.AUTO_ID, auto_style=True, auto_q="quality" not in picked)
     if picked.get("layout") and not picked.get("template"):    # a layout chosen for this video (e.g. gameplay) wins
         opts["look"] = {**opts["look"], "layout": picked["layout"]}
     opts["layout"] = opts["look"]["layout"]
@@ -576,6 +583,7 @@ CLIP_SIDECAR_FIELDS = (
     "completeness_score", "standalone_score", "payoff_score", "emotion_score", "novelty_score",
     "moment_type", "opening_hook_type", "verified_score", "tier", "recommended",
     "edit_cuts", "edit_segments", "edited_file", "edited_cover", "edit_status", "edit_error", "edit_version",
+    "music", "music_lib", "music_name", "music_dur",
 )
 EDIT_FIELDS = (
     "edit_words", "edit_cuts", "edit_segments", "edited_file", "edited_cover", "edit_status", "edit_error",
@@ -633,6 +641,13 @@ def copy_clip(jid, cid, changes: dict):
         n += 1
     new = {k: v for k, v in clip.items() if k not in ("posts", "file", "cover", "made_at") + EDIT_FIELDS}
     new.update(id=f"{cid}-{n}", status="queued", error=None, asked=True)   # its version carries on: no second listen, no auto-post
+    if new.get("music_file"):            # its upload is named for the old clip: copy it under the new clip's name
+        folder = Path(job["dir"]) / "clips"
+        src = folder / new["music_file"]
+        if src.is_file():
+            dst = folder / f"{new['id']}.music{src.suffix.lower()}"
+            shutil.copyfile(src, dst)
+            new["music_file"] = dst.name
     job["clips"].insert(job["clips"].index(clip) + 1, new)
     save(job)
     try:
@@ -657,7 +672,7 @@ def restyle():
         o = job.get("options") or {}
         c = creators.get(job["creator"]) if job.get("creator") else None
         changed = False
-        if o.get("look"):
+        if o.get("look") and not o.get("auto_style"):     # an Auto video keeps the look the AI picked
             tid, look = templates.pick(o.get("template") if templates.get(o.get("template")) else None, c)
             if look != o["look"]:
                 o.update(template=tid, look=look, layout=look["layout"])
@@ -1057,8 +1072,16 @@ def render_one(job, clip, words):
                 except Exception:  # noqa: BLE001 - the captions in the language spoken
                     pass
         # the last word on it: whatever was said, nothing is drawn in Hindi script, ever (Hindi words are always
-        # burned in as Roman letters); Urdu asked for in its own script is drawn in it, any other language never is
-        script = tl if tl == "ur" and raw and clip.get("trans_for") == span + [tl] else ""
+        # burned in as Roman letters); Urdu asked for in its own script is drawn in it, Vietnamese in its own
+        # letters with the Vietnamese font, any other language never in a script of its own
+        if tl == "ur":
+            script = tl if raw and clip.get("trans_for") == span + [tl] else ""
+        elif tl == "vi":   # captions picked in Vietnamese: the Vietnamese font, when the captions really are Vietnamese
+            script = "vi" if raw and (spoken == "vi" or clip.get("trans_for") == span + [tl]) else ""
+        elif not tl and spoken == "vi":   # Vietnamese spoken and left as spoken: its letters need that font too
+            script = "vi" if raw else ""
+        else:
+            script = ""
         local.update(script=script, cap_lang=tl)
         near = [dict(w, s=w["s"] - off, e=w["e"] - off) for w in (raw if script or not raw else roman.words(raw))]
         # Save the exact words/times used for this render in original-clip
@@ -1451,6 +1474,25 @@ def _facecam(job) -> list | None:
     return job["facecam"]
 
 
+def _auto_style(job, o, d, video=None):
+    """An Auto video: one small AI look at a picture of it picks the ready-made look all its clips get. Done once;
+    whatever goes wrong, the usual look stays."""
+    if not o.get("auto_style") or o.get("auto_picked"):
+        return
+    from . import autostyle
+    c = creators.get(job["creator"]) if job.get("creator") else None
+    thumb = Path(d) / "clips" / "thumb.jpg"
+    usage.set_context(job.get("creator"), job.get("title") or "")
+    got = autostyle.pick(job.get("title") or "", job.get("uploader") or "", video=video, thumb=thumb if thumb.is_file() else None)
+    if got:
+        tid, look = templates.pick(got, c)
+        o.update(template=tid, look=look, layout=look["layout"])
+        if o.get("auto_q"):                          # as sharp as what the picked look shows needs
+            o["quality"] = render.needed_height(look, (c or {}).get("cam"))
+    o["auto_picked"] = got or "default"
+    save(job)
+
+
 def _run_job(job):
     from concurrent.futures import ThreadPoolExecutor
     d = Path(job["dir"])
@@ -1515,6 +1557,7 @@ def _run_job(job):
         _set(job, title=meta["title"], uploader=meta["uploader"], duration=meta["duration"])
         if not job.get("thumb") and media.save_thumb(d, url=src["url"]):
             _set(job, thumb=True)
+        _auto_style(job, o, d)                       # before the quality decides what is fetched
         usage.set_context(job["creator"], meta["title"])
         span = (o["range_end"] or meta["duration"]) - (o["range_start"] or 0)
         # long videos, and styles that zoom in (they need more than 1080p): only each clip's stretch is fetched,
@@ -1562,6 +1605,7 @@ def _run_job(job):
         _set(job, source_path=str(audio_file), width=info["width"], height=info["height"], duration=info["duration"])
         if not job.get("thumb") and media.save_thumb(d, video=audio_file):
             _set(job, thumb=True)
+        _auto_style(job, o, d, video=audio_file)
     wav = d / "audio.wav"
     media.extract_audio(audio_file, wav)
     audio = media.load_audio(wav)
@@ -1903,7 +1947,7 @@ def _run_job(job):
                      end=round(c["end"] + shift, 2), style=o["style"], layout=o["layout"],
                      captions=o.get("captions", True), status="queued", version=0)
             if o.get("look"):
-                c.update(look=o["look"], template=o.get("template", ""))
+                c.update(look=o["look"], template=o.get("template", "") if o.get("template") != templates.AUTO_ID else "")
             if o.get("hook_text"):        # the person's own big text, on every clip, in place of the AI's
                 c["hook"] = o["hook_text"]
             if o.get("description_text"):  # ...and their own description, exactly as written

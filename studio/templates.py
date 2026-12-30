@@ -21,10 +21,10 @@ FONTS = {"Poppins ExtraBold": "Poppins-ExtraBold.ttf", "Poppins Black": "Poppins
          "Space Grotesk": "SpaceGrotesk-Bold.ttf",
          "Playfair Display": "PlayfairDisplay-Regular.ttf",
          "Playfair Display Italic": "PlayfairDisplay-Italic.ttf",
-         "Barlow Condensed Light": "BarlowCondensed-Light.ttf"}
+         "Barlow Condensed Light": "BarlowCondensed-Light.ttf", "Russo One": "RussoOne-Regular.ttf"}
 # how the word being said stands out: grows in its colour, sits in a box of that colour, the said words fill with it, or nothing
 ANIMS = {"pop": "Pop", "box": "Box", "fill": "Fill", "none": "Plain"}
-LAYOUTS = ("blur", "zoom", "crop", "left", "right", "fit", "split", "gameplay", "podcast")
+LAYOUTS = ("blur", "zoom", "crop", "left", "right", "fit", "split", "gameplay", "podcast", "track")
 MAX_OWN = 30
 
 _CAP = {"show": True, "anim": "pop", "font": "Poppins ExtraBold", "color": "FFFFFF", "hi": "FFF000", "key": "FFFFFF", "outline": 7,
@@ -45,7 +45,8 @@ LEGACY = {"bounce": {},
 LEGACY_NAMES = {"bounce": "Bounce", "hype": "Hype", "clean": "Clean"}
 LAYOUT_NAMES = {"blur": "Full + blur", "zoom": "Zoomed in", "crop": "Fill the screen", "left": "Fill, keep the left side",
                 "right": "Fill, keep the right side", "fit": "Full frame on black", "split": "Split screen (two people)",
-                "gameplay": "Gameplay + facecam in the corner", "podcast": "Podcast split (follows the camera)"}
+                "gameplay": "Gameplay + facecam in the corner", "podcast": "Podcast split (follows the camera)",
+                "track": "Follow the speaker"}
 
 BUILTIN = [
     {"id": "b-bounce", "name": "Bounce", "look": _look(LEGACY["bounce"])},
@@ -60,6 +61,8 @@ BUILTIN = [
                                                           "upper": False, "per": 5, "y": 76}, hook={"show": False})},
     {"id": "b-full", "name": "Full screen", "look": _look(LEGACY["hype"], layout="crop")},
     {"id": "b-podcast", "name": "Podcast split", "look": _look(LEGACY["bounce"], layout="podcast")},
+    {"id": "b-standup", "name": "Stand-up", "look": _look(LEGACY["bounce"], layout="track", hook={"bg": False, "color": "FFFFFF", "font": "Bebas Neue", "size": 148,
+                                                                                                 "outline": 6, "upper": True})},
     {"id": "b-cam", "name": "Cam on top", "look": _look(LEGACY["bounce"], layout="crop", cam={"x": 0, "y": 0, "w": 100, "h": 40})},
     # AutoClip (autoclip.tv, MIT open-source) caption styles, imported from their published specs:
     # colours, fonts and sizes as shipped there, adapted to this renderer's scale and centre placement
@@ -76,6 +79,22 @@ BUILTIN = [
     {"id": "b-ac-mags", "name": "Cover Issue", "look": _look({"anim": "none", "font": "Playfair Display", "color": "FFFFFF", "hi": "FFFFFF", "key": "FFFFFF", "outline": 0, "shadow": True, "size": 92, "per": 4, "upper": False, "y": 69}, hook={"font": "Playfair Display", "bg": False, "color": "FFFFFF", "outline": 0})},
     {"id": "b-ac-cinema", "name": "Cinema 24", "look": _look({"anim": "none", "font": "Barlow Condensed Light", "color": "FFFFFF", "hi": "FFFFFF", "key": "FFFFFF", "outline": 0, "size": 92, "per": 1, "upper": False, "y": 82}, layout="fit", hook={"show": False})},
 ]
+# a few words on each look, for the AI that picks one to suit a video (Auto, studio/autostyle.py)
+ABOUT = {"b-bounce": "classic bouncy captions, everyday clips", "b-hype": "loud hype, sports, gaming, motivation",
+         "b-clean": "calm clean subtitles, education, serious talk", "b-box": "pink word box, punchy opinions",
+         "b-fill": "playful green fill, music, fun", "b-word": "one huge word at a time, fast funny moments",
+         "b-minimal": "small, quiet, no heading, cinematic or storytelling", "b-full": "full screen face, one person talking to the camera",
+         "b-podcast": "two people talking, podcast or interview", "b-standup": "one person moving on a stage: stand-up, a talk", "b-cam": "streamer cam on top",
+         "b-news": "news, facts, serious talk", "b-sticker": "funny moments, memes", "b-gamer": "gaming, streams, reactions",
+         "b-cinema": "cinematic, travel, storytelling", "b-talk": "podcast, interview, talking", "b-marker": "creative, vlogs, casual",
+         "b-redbox": "bold opinions, debates", "b-karaoke": "music, singing, fun", "b-docu": "documentary, education, history",
+         "b-money": "business, money, hustle", "b-neon": "tech, night, nightlife", "b-viral": "streamer moments, reposts, reactions",
+         "b-ac-gold": "elegant gold captions, business, premium talk", "b-ac-acid": "acid-green box captions, energetic, gaming",
+         "b-ac-pulse": "red pulse, hype, sport, motivation", "b-ac-pill": "clean white pill captions, calm modern clips",
+         "b-ac-note": "highlighter-note captions, study, explainers", "b-ac-depth": "huge 3D-style words, loud hooks",
+         "b-ac-ink": "boxed ink captions, bold statements", "b-ac-cyber": "neon cyber captions, tech, gaming",
+         "b-ac-mags": "magazine cover look, editorial, fashion", "b-ac-cinema": "quiet cinematic captions, no heading"}
+AUTO_ID = "auto"             # not a look of its own: the AI picks one of the ready-made looks for each video
 DEFAULT_ID = "b-bounce"
 _BY_ID = {t["id"]: t for t in BUILTIN}
 
@@ -132,7 +151,7 @@ def clean_look(raw) -> dict:
     # the cam's look: rounded corners (radius as % of the box's shorter side: 50 is fully round), and a border
     cam_style = {"r": _num(cs.get("r"), 0, 50, 0), "bw": _num(cs.get("bw"), 0, 24, 0), "bc": _hex(cs.get("bc"), "FFFFFF")}
     layout = raw.get("layout") if raw.get("layout") in LAYOUTS else "blur"
-    cam = None if layout == "podcast" else _cam(raw.get("cam"))     # the podcast split places the people itself
+    cam = None if layout in ("podcast", "track") else _cam(raw.get("cam"))     # these place the people themselves
     return {"cap": cap, "hook": hook, "cam": cam, "cam_style": cam_style, "cam_src": facecam.clean(raw.get("cam_src")),
             "game_src": facecam.clean(raw.get("game_src")),
             "layout": layout}

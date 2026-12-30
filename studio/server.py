@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from . import admin as admins, botlink
 from . import campaigns, discover, rising
 from . import account, load, shortcut, updates
-from . import (accounts, ai, alerts, auth, brain, broll, clipping, config, creators, ctx, db, editing, ensure_tools, exports, jobs, live, mcp_auth, media, posting,
+from . import (accounts, ai, alerts, auth, brain, broll, clipping, config, creators, ctx, db, editing, ensure_tools, exports, jobs, live, mcp_auth, media, music, posting,
                profiles, render, safe, server_tools, templates, transcribe, usage, virality)
 
 from . import tools as _tools  # noqa: E402
@@ -1556,6 +1556,52 @@ async def clip_broll_file(jid: str, cid: str, sid: str, file: UploadFile = File(
     try:
         broll.attach_media(clip, sid, str(dest))
     except ValueError as e:
+        raise HTTPException(400, str(e))
+    jobs.save(job)
+    jobs.write_clip_sidecar(job, clip)
+    return jobs.public(job)
+
+
+@app.get("/api/music/library")
+def music_library():
+    """The built-in songs anyone can use under a clip (all CC0)."""
+    return {"music": music.public_library()}
+
+
+@app.put("/api/jobs/{jid}/clips/{cid}/music")
+def clip_music_update(jid: str, cid: str, body: dict = Body(...)):
+    """A clip's background music: the song (a library track), its volume, how much the clip's own sound is
+    turned down under it, where in the song it starts, and its fades. Re-render the clip to hear the change."""
+    job, clip = _clip_or_404(jid, cid)
+    _throttle("clipmusic:" + ctx.uid(), 60, 600)
+    try:
+        music.update(job, clip, body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    jobs.save(job)
+    jobs.write_clip_sidecar(job, clip)
+    return jobs.public(job)
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/music/file")
+async def clip_music_file(jid: str, cid: str, file: UploadFile = File(...)):
+    """Upload the song to play under this clip. Saved beside the clip; re-render to hear it in the clip."""
+    job, clip = _clip_or_404(jid, cid)
+    _throttle("clipmusicfile:" + ctx.uid(), 20, 600)
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in music.MUSIC_TYPES:
+        raise HTTPException(400, "Use a sound file (MP3, M4A, WAV, OGG, FLAC or WebM).")
+    data = await file.read()
+    if len(data) > (music.MUSIC_MAX_MB + 1) * 1024 * 1024:
+        raise HTTPException(413, f"That file is too big ({music.MUSIC_MAX_MB} MB at most).")
+    folder = Path(job["dir"]) / "clips"
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f".{cid}.music-upload{ext}"
+    tmp.write_bytes(data)
+    try:
+        music.put_file(job, clip, tmp, file.filename or "song.mp3")
+    except ValueError as e:
+        tmp.unlink(missing_ok=True)
         raise HTTPException(400, str(e))
     jobs.save(job)
     jobs.write_clip_sidecar(job, clip)

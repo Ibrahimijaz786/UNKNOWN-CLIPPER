@@ -1324,11 +1324,13 @@ def _spread(text: str, s: float, e: float) -> list:
 # (in this order on the page). "rom": Hinglish, Urdu or Hindi in Roman letters with English mixed in, the way people
 # type it; "ur" and "hi": Urdu in its own (Nastaliq) script and Hindi in Devanagari.
 CAP_LANGS = {"rom": "Hinglish (Roman Urdu / Hindi)", "en": "English", "ur": "Urdu", "hi": "Hindi", "es": "Spanish",
-             "pt": "Portuguese", "fr": "French", "de": "German", "it": "Italian", "id": "Indonesian", "tr": "Turkish"}
+             "pt": "Portuguese", "fr": "French", "de": "German", "it": "Italian", "id": "Indonesian", "tr": "Turkish",
+             "ru": "Russian", "vi": "Vietnamese"}
 SCRIPT_NOTE = {"rom": " Write it in Roman letters, the way people type Urdu or Hindi in chats (Hinglish), English words "
                       "they mix in staying English; never in Urdu or Devanagari script.",
                "ur": " Write it in Urdu script (as Urdu is written, right to left), never in Roman letters.",
-               "hi": " Write it in Hindi, in Devanagari script, never in Roman letters."}
+               "hi": " Write it in Hindi, in Devanagari script, never in Roman letters.",
+               "ru": " Write it in Russian, in Cyrillic letters, never in Latin letters."}
 TRANSLATE = """Translate the captions of one short video clip into {lang}.
 
 First read all of it, with the title, and work out what it is about and what each line means in context. Then

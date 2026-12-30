@@ -3,6 +3,7 @@
    lookups happen inside event handlers/draw calls, after that script has run. */
 (() => {
   const states = new Map();
+  let musicLibrary = null;      // the built-in songs, fetched once (see draw)
   const styleId = "studio-edit-styles";
   if (!document.getElementById(styleId)) {
     const style = document.createElement("style");
@@ -134,6 +135,37 @@
       ${s.status !== "rejected" ? `<button type="button" class="btn sm ghost" data-studio-broll="reject:${escapeHtml(s.id)}">Reject</button>` : ""}
       ${String(s.type || "").startsWith("broll_") ? (s.has_media ? `<span class="studio-reason">media ✓</span>` : `<label class="btn sm ghost">Attach<input type="file" accept="image/*,video/*" hidden data-broll-file="${escapeHtml(s.id)}"></label>`) : ""}
     </div>`).join("");
+    if (!musicLibrary) {
+      musicLibrary = [];
+      fetch("/api/music/library", {credentials: "same-origin"}).then(r => r.json())
+        .then(d => { musicLibrary = Array.isArray(d.music) ? d.music : []; draw(j, c); }).catch(() => {});
+    }
+    const mus = (c.music && typeof c.music === "object") ? c.music : {};
+    const musVol = Number.isFinite(Number(mus.vol)) ? Number(mus.vol) : 35;
+    const musDuck = Number.isFinite(Number(mus.duck)) ? Number(mus.duck) : 100;
+    const musAt = Number.isFinite(Number(mus.at)) ? Number(mus.at) : 0;
+    const musFadeIn = Number.isFinite(Number(mus.fade_in)) ? Number(mus.fade_in) : 0.5;
+    const musFadeOut = Number.isFinite(Number(mus.fade_out)) ? Number(mus.fade_out) : 1.5;
+    const libOptions = `<option value="">No library track</option>` + (musicLibrary || []).map(t =>
+      `<option value="${escapeHtml(t.id)}" ${t.id === c.music_lib ? "selected" : ""}>${escapeHtml(t.name)}${t.mood ? ` · ${escapeHtml(t.mood)}` : ""}</option>`).join("");
+    const musicBlock = `
+      <div class="studio-edit-head"><b>Music</b><span>${c.has_music ? escapeHtml(c.music_name || "library track") : "none"}</span></div>
+      <p class="studio-help">A song under this clip: upload your own, or pick from the free library. Music volume is how loud the song plays; the clip's own sound stays at its percentage underneath it. Save, then re-render to hear it in the clip.</p>
+      <div class="studio-broll-row">
+        <label class="btn sm ghost">Upload song<input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.webm" hidden data-music-file></label>
+        <select data-music-lib aria-label="Library track">${libOptions}</select>
+        ${c.has_music ? `<button type="button" class="btn sm ghost" data-studio-act="music-remove">Remove</button>` : ""}
+      </div>
+      <div class="studio-broll-row">
+        <span class="studio-broll-main">Music <input type="range" min="0" max="100" step="1" value="${musVol}" data-music-vol> <span data-music-vol-out>${musVol}%</span> · Clip sound <input type="range" min="0" max="100" step="1" value="${musDuck}" data-music-duck> <span data-music-duck-out>${musDuck}%</span></span>
+      </div>
+      <div class="studio-broll-row">
+        <span class="studio-broll-main">Start in song <input type="number" min="0" step="1" value="${musAt}" data-music-at style="width:64px">s · Fade in <input type="number" min="0" max="5" step="0.5" value="${musFadeIn}" data-music-fadein style="width:56px">s · Fade out <input type="number" min="0" max="5" step="0.5" value="${musFadeOut}" data-music-fadeout style="width:56px">s</span>
+      </div>
+      <div class="studio-actions">
+        <button type="button" class="btn sm ghost" data-studio-act="music-save">Save music</button>
+        <button type="button" class="btn sm primary" data-studio-act="music-render">Re-render with music</button>
+      </div>`;
     const words = Array.isArray(c.caption_words) ? c.caption_words : [];
     const transcript = words.length ? `<div class="studio-words">${words.map((w,i) => `<span class="studio-word-group"><button type="button" class="studio-word${wordCut(w,state.cuts) ? " cut" : ""}" data-studio-word="${i}" title="Click to cut; Shift-click to cut a phrase">${escapeHtml(w.w)}</button><button type="button" class="studio-time" data-studio-time="${Number(w.s) || 0}" title="Play from ${timeText(w.s)}">${timeText(w.s)}</button></span>`).join("")}</div>` : `<p class="studio-reason">${state.loading ? "Loading word timings…" : "No word timings are kept for this clip."}</p>`;
     const dirty = state.dirty ? " · unsaved cuts" : "";
@@ -148,6 +180,7 @@
         <button type="button" class="btn sm ghost" data-studio-act="broll-suggest">Suggest B-roll</button>
         <button type="button" class="btn sm primary" data-studio-act="broll-apply" ${approvedCount ? "" : "disabled"}>Re-render with approved</button>
       </div>
+      ${musicBlock}
       <div class="studio-edit-head"><b>Text edit</b><span>${state.cuts.length} cut${state.cuts.length === 1 ? "" : "s"}${escapeHtml(editState)}</span></div>
       <p class="studio-help">Click a word to strike it through; Shift-click another word to cut the whole phrase. Click a timestamp to play there. Cuts are reversible and the raw clip stays unchanged.</p>
       ${transcript}
@@ -229,6 +262,20 @@
       } else if (action === "broll-apply") {
         const result = await request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/render`, "POST", {});
         updateClip(j,c,result); if (typeof toast === "function") toast("Re-rendering with the approved B-roll…", "ok"); if (typeof tick === "function") tick();
+      } else if (action === "music-save") {
+        const q = s => document.querySelector(s);
+        const body = {lib: q("[data-music-lib]")?.value || "",
+          vol: Number(q("[data-music-vol]")?.value), duck: Number(q("[data-music-duck]")?.value),
+          at: Number(q("[data-music-at]")?.value), fade_in: Number(q("[data-music-fadein]")?.value),
+          fade_out: Number(q("[data-music-fadeout]")?.value)};
+        const result = await request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/music`, "PUT", body);
+        updateClip(j,c,result); if (typeof toast === "function") toast("Music saved. Re-render to hear it in the clip.", "ok");
+      } else if (action === "music-remove") {
+        const result = await request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/music`, "PUT", {remove: true});
+        updateClip(j,c,result); if (typeof toast === "function") toast("Music removed.", "ok");
+      } else if (action === "music-render") {
+        const result = await request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/render`, "POST", {});
+        updateClip(j,c,result); if (typeof toast === "function") toast("Re-rendering with the music…", "ok"); if (typeof tick === "function") tick();
       }
       draw(j,c);
     } catch (error) { if (typeof toast === "function") toast(error.message,"bad"); }
@@ -236,6 +283,21 @@
   });
 
   document.addEventListener("change", async event => {
+    const musicInput = event.target.closest?.("[data-music-file]");
+    if (musicInput && musicInput.files?.[0]) {
+      const [j,c] = current(); if (!j || !c) return;
+      const form = new FormData();
+      form.append("file", musicInput.files[0]);
+      try {
+        const response = await fetch(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/music/file`, {method:"POST", credentials:"same-origin", body:form});
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || data.message || `Upload failed (${response.status})`);
+        updateClip(j,c,data); draw(j,c);
+        if (typeof toast === "function") toast("Song uploaded. Set its volume, then re-render to hear it in the clip.", "ok");
+      } catch (error) { if (typeof toast === "function") toast(error.message,"bad"); }
+      finally { musicInput.value = ""; }
+      return;
+    }
     const input = event.target.closest?.("[data-broll-file]");
     if (!input || !input.files?.[0]) return;
     const [j,c] = current(); if (!j || !c) return;
@@ -249,6 +311,12 @@
       if (typeof toast === "function") toast("B-roll media attached.", "ok");
     } catch (error) { if (typeof toast === "function") toast(error.message,"bad"); }
     finally { input.value = ""; }
+  });
+
+  document.addEventListener("input", event => {
+    const vol = event.target.closest?.("[data-music-vol]"), duck = event.target.closest?.("[data-music-duck]");
+    const out = vol ? document.querySelector("[data-music-vol-out]") : duck ? document.querySelector("[data-music-duck-out]") : null;
+    if (out) out.textContent = `${(vol || duck).value}%`;
   });
 
   window.StudioEdit = {draw};

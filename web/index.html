@@ -3250,7 +3250,7 @@ document.addEventListener("keydown", e => {      // the suggestion rows are not 
 /* ---------------------------------------------------------------- What's new
    The updates of this release: a card above the Home heading, the Updates page with all of them, and a pop-up shown
    once per release. Plain and formal. */
-const WN_VER = "1.3";                 // the same string as config.RELEASE on the server
+const WN_VER = "1.4";                 // the same string as config.RELEASE on the server
 const WN_TITLE = "Welcome to Unknown Clipper";
 // post: only shown to people who can post from Unknown Clipper yet
 const WN = [
@@ -3277,6 +3277,10 @@ const WN = [
   {ic: "chart", v: "1.3", t: "Viral scores now judge the whole moment", tag: "New", d: "The AI follows each moment's arc — story, argument, surprising fact or emotional beat — and scores hook, pacing, completeness, standalone, payoff, emotion and novelty separately. Your clip's score is the weighted mix of that breakdown, so clips that start mid-thought, end before the payoff, or repeat an earlier telling score down. See the full breakdown in the Studio."},
   {ic: "film", v: "1.3", t: "B-roll ideas, approved by you first", tag: "New", d: "In the Studio, Suggest B-roll proposes contextual zooms, emphasis punch-ins, transitions and B-roll pictures or videos (with search ideas) where the picture should change. Nothing is inserted until you approve it — attach your own media to a B-roll idea, approve, and re-render."},
   {ic: "plug", v: "1.3", t: "AI models routed to the right provider", tag: "New", d: "The same model saved under two AI services (for example on Ollama and LM Studio) now always uses that service's own key, and the AI page reports a model map that flags duplicate model names and incomplete setups before they can misroute a call."},
+  {ic: "film", v: "1.4", t: "A layout that follows the speaker", tag: "New", d: "New Follow the speaker layout (and the ready-made Stand-up style): the vertical frame glides after the person on stage as they move, shot by shot, instead of staying locked in the middle. Pick it as a style's layout, or choose Stand-up for stand-up and talks."},
+  {ic: "sliders", v: "1.4", t: "Auto style: the AI picks the look", tag: "New", d: "Choose Auto instead of a style when you start a video: the AI looks at a picture of the video — frames across it, or its thumbnail — and picks the ready-made look that suits it. Every clip of the video gets the same look, and if anything goes wrong the usual look is used."},
+  {ic: "radio", v: "1.4", t: "Music under your clips", tag: "New", d: "In the Studio you can now put a song under any clip: upload your own, or pick from the built-in library of free-to-use tracks, then set its volume, how much the clip's own sound is turned down while it plays, where in the song it starts, and its fades. Re-render to hear it."},
+  {ic: "chat", v: "1.4", t: "Russian speech and Vietnamese captions", tag: "New", d: "Clip videos spoken in Russian with a dedicated speech model, captions in Cyrillic; caption clips in Vietnamese with its proper letters; and Russian or Vietnamese chosen as the caption language for any video."},
 ];
 const wnList = () => WN.filter(x => !x.post || !postSoon());
 const wnNum = v => String(v || "").split(".").map(x => parseInt(x, 10) || 0);
@@ -5804,6 +5808,9 @@ function tplWatch() { $$(".tp9[data-play]:not([data-io]),video.tpv:not([data-io]
 })();
 // The style of a video, streamer or clip: a chip showing the style; it opens the big picker.
 function tplChip(id, val, o = {}) {
+  if (val === "auto")                // the AI picks a ready-made look for the video from a look at it
+    return `<span class="tpc"><input type="hidden" id="${id}" value="auto"${o.k ? ` data-k="${o.k}"` : ""}>
+    <button type="button" class="chip tpc-btn" data-act="tplpick" data-for="${id}" aria-label="Style: Auto">${ic("sliders")}<span class="pv"><small>Style</small>Auto</span></button></span>`;
   const t = tplOf(val), def = tplOf(S.tpl.default);
   const shown = t || (o.made ? null : def), label = shown ? shown.name : "As it was made";
   return `<span class="tpc"><input type="hidden" id="${id}" value="${esc(shown && !(!t && o.made) ? shown.id : "")}"${o.k ? ` data-k="${o.k}"` : ""}>
@@ -5829,7 +5836,7 @@ function tplPickDlg(id, made) {
   let d = $("#tpldlg");
   if (!d) { d = document.createElement("dialog"); d.id = "tpldlg"; d.className = "tpd"; document.body.append(d); }
   let sel = $("#" + id)?.value ?? "";
-  const card = (v, inner, name, tag) => `<button type="button" class="tpd-card${v === sel ? " on" : ""}" data-pick="${esc(v)}" data-kind="${!v ? "made" : tplOf(v)?.builtin ? "ready" : "own"}"><span class="tpd-pv">${inner}</span>
+  const card = (v, inner, name, tag) => `<button type="button" class="tpd-card${v === sel ? " on" : ""}" data-pick="${esc(v)}" data-kind="${!v || v === "auto" ? "made" : tplOf(v)?.builtin ? "ready" : "own"}"><span class="tpd-pv">${inner}</span>
     <span class="tpd-n"><b title="${esc(name)}">${esc(name)}</b>${tag ? `<em>${tag}</em>` : ""}</span></button>`;
   S.tpdArgs = [id, made];
   const f = S.tpdF || "all";
@@ -5839,6 +5846,7 @@ function tplPickDlg(id, made) {
       <button type="button" class="btn sm ghost" data-act="tplvideo">${ic("film")}Preview video</button>
       <button type="button" class="btn sm ghost" data-act="gotpls">${ic("sliders")}Edit styles</button><button class="btn icon ghost sm" value="x" aria-label="Close">${ic("x")}</button></div>
     <div class="tpd-grid">${made ? card("", `<span class="tpd-same">${ic("film")}Keep the look it was made with</span>`, "As it was made") : ""}
+      ${id === "o_tpl" ? card("auto", `<span class="tpd-same">${ic("sliders")}<b>Auto</b>AI looks at the video and picks the style that suits it. Every clip gets the same one.</span>`, "Auto", "AI") : ""}
       ${tplAll().map(t => card(t.id, tplPrev(t.look, {play: t.id, video: true}), t.name, t.id === S.tpl.default ? "Default" : t.builtin ? "" : "Yours")).join("")}</div>
     <div class="tpd-foot"><button class="btn ghost" value="x">Cancel</button><button class="btn primary" value="ok">${ic("check")}Select</button></div></form>`;
   const filter = k => { S.tpdF = k; $$(".tpd-f button", d).forEach(b => b.setAttribute("aria-pressed", String(b.dataset.f === k)));

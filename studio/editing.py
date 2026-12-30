@@ -240,6 +240,14 @@ def _render_from_source(job, clip, segments, temporary):
                 # B-roll times are clip-local: re-base them onto this kept segment.
                 if isinstance(clip.get("broll"), list):
                     segment_clip["broll"] = broll.shift_for_segment(clip["broll"], a, b)
+                # The song runs on from where the last kept segment left it; its fades belong to the edit's ends.
+                if isinstance(clip.get("music"), dict):
+                    mus = dict(clip["music"], at=max(0.0, float(clip["music"].get("at") or 0) + a))
+                    if i > 0:
+                        mus["fade_in"] = 0
+                    if i < len(segments) - 1:
+                        mus["fade_out"] = 0
+                    segment_clip["music"] = mus
                 name = f"{clip['id']}.segment{i}"
                 out = render.render_clip(src, folder, name, segment_clip, segment_words,
                                          int(width), int(height), extras=clip.get("render_extras") or {})

@@ -147,6 +147,14 @@ ASR_MODEL_HI = env("UNKNOWN_CLIPPER_ASR_MODEL_HI", "sherpa-onnx-whisper-small")
 ASR_MODEL_HI_URL = env("UNKNOWN_CLIPPER_ASR_MODEL_HI_URL") or (
     f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{ASR_MODEL_HI}.tar.bz2")
 ASR_MODEL_HI_SHA256 = (env("UNKNOWN_CLIPPER_ASR_MODEL_HI_SHA256") or "").strip().lower()
+# Russian: GigaAM v3 by Sber (MIT), with punctuation and capitals, from sherpa-onnx's releases. Downloaded only when
+# asked for. Its fingerprint (SHA-256) is checked before it is unpacked; a mirror set with
+# UNKNOWN_CLIPPER_ASR_MODEL_RU_URL must hold the very same file.
+ASR_MODEL_RU = env("UNKNOWN_CLIPPER_ASR_MODEL_RU", "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16")
+ASR_MODEL_RU_URL = env("UNKNOWN_CLIPPER_ASR_MODEL_RU_URL") or (
+    f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{ASR_MODEL_RU}.tar.bz2")
+ASR_MODEL_RU_SHA256 = (env("UNKNOWN_CLIPPER_ASR_MODEL_RU_SHA256")
+                       or "f9620a0099019c6afcee26525ef9ed3297fa50dd5691c1902af0c948fc1a470b").strip().lower()
 DATABASE_URL = env("DATABASE_URL") or f"sqlite:///{(DATA_DIR / 'unknown-clipper.db').as_posix()}"
 # Commercials and "be right back" screens are stitched into streams. A clip taken from one is worthless, so those
 # seconds can be found and left out. It is off by default: it reads the whole video once, which is not free, and
@@ -306,7 +314,7 @@ OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
 
 # The release people are told about: the What's new pop-up (web/index.html WN_VER is the same string), the bell
 # notice every account gets once, and the "new version" note an open page shows when it is older than this.
-RELEASE = "1.3"
+RELEASE = "1.4"
 RELEASE_NOTICE = env("UNKNOWN_CLIPPER_RELEASE_NOTICE", "1") == "1"
 
 # https served by Unknown Clipper itself, without a web server in front: both files set, and the site answers on https.

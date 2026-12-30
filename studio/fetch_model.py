@@ -31,6 +31,8 @@ MODELS = {
            "FastConformer Arabic by NVIDIA (CC-BY-4.0)", config.ASR_MODEL_AR_SHA256),
     "hi": ("Hindi", config.ASR_MODEL_HI, config.ASR_MODEL_HI_URL, 640,
            "Whisper small by OpenAI (MIT)", config.ASR_MODEL_HI_SHA256, "whisper"),
+    "ru": ("Russian", config.ASR_MODEL_RU, config.ASR_MODEL_RU_URL, 170,
+           "GigaAM v3 by Sber (MIT)", config.ASR_MODEL_RU_SHA256),
 }
 DEFAULT = "en"
 WAIT = 60   # seconds of silence from the connection before giving up, so a stalled download cannot hang everything

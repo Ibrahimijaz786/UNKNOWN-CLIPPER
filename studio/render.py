@@ -10,7 +10,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import broll, config, roman, split, templates
+from . import broll, config, music, roman, split, templates, track
 from .media import NO_WINDOW, run
 
 W, H = config.OUT_W, config.OUT_H
@@ -28,8 +28,27 @@ HOOK = {"font": "Poppins ExtraBold", "size": 96, "ink": "14100E", "box": "FFFFFF
         "max_w": 900}
 # Urdu and Hindi in their own script: drawn with these whatever the style's font (its letters are Latin only), a
 # whole line at a time so the caption engine joins the letters and runs Urdu right to left
-SCRIPT_FONTS = {"ur": ("Noto Nastaliq Urdu", "NotoNastaliqUrdu-Bold.ttf", 1.3), "hi": ("Noto Sans Devanagari", "NotoSansDevanagari-Bold.ttf", 1.05)}
-FONT_FILES = {**templates.FONTS, **{n: f for n, f, _ in SCRIPT_FONTS.values()}}
+SCRIPT_FONTS = {"ur": ("Noto Nastaliq Urdu", "NotoNastaliqUrdu-Bold.ttf", 1.3), "hi": ("Noto Sans Devanagari", "NotoSansDevanagari-Bold.ttf", 1.05),
+                # Vietnamese is written in Latin letters, but most caption fonts have none of its own (ơ, ư, the stacked
+                # tones), so it is drawn in Be Vietnam Pro (SIL OFL 1.1, from Google Fonts)
+                "vi": ("Be Vietnam Pro Bold", "BeVietnamPro-Bold.ttf", 1.0)}
+# Russian and other Russian-style (Cyrillic) letters: most style fonts lack them, so captions or a heading that
+# have them are drawn with the closest font that has them: narrow for the narrow styles, rounded and playful ones
+# with Russo One, heavy for the others. Everything else about the style stays (colours, size, animation, capitals).
+CYRILLIC_FONTS = {"Montserrat ExtraBold": "Montserrat-ExtraBold.ttf", "Montserrat Black": "Montserrat-Black.ttf",
+                  "Oswald Bold": "Oswald-Bold.ttf"}
+HAS_CYRILLIC = {*CYRILLIC_FONTS, "Russo One", "Pacifico", "Press Start 2P", "Rubik Mono One"}     # style fonts that draw Cyrillic themselves
+CYRILLIC_FOR = {"Poppins ExtraBold": "Montserrat ExtraBold", "Righteous": "Montserrat ExtraBold",
+                "Anton": "Oswald Bold", "Bebas Neue": "Oswald Bold", "Barlow Condensed ExtraBold": "Oswald Bold", "Bangers": "Russo One", "Luckiest Guy": "Russo One",
+                "Lilita One": "Russo One", "Titan One": "Russo One"}   # any other style font: Montserrat Black
+FONT_FILES = {**templates.FONTS, **{n: f for n, f, _ in SCRIPT_FONTS.values()}, **CYRILLIC_FONTS}
+
+
+def cyrillic_font(name: str, text: str) -> str:
+    """The font to draw this text in: the style's own, or its Cyrillic stand-in when the text has Cyrillic letters."""
+    if not roman.has_cyrillic(text) or name in HAS_CYRILLIC:
+        return name
+    return CYRILLIC_FOR.get(name, "Montserrat Black")
 CAP_MAX_W = 960   # captions never run wider than this, whatever is said
 
 
@@ -171,7 +190,8 @@ LAYOUTS = {"blur": "Full frame + blurred fill", "zoom": "Zoomed in + blurred fil
            "left": "Fill the screen, keep the left side", "right": "Fill the screen, keep the right side",
            "fit": "Full frame on black", "split": "Split screen: left half on top, right half below (two people)",
            "gameplay": "Gameplay fills the screen, facecam in the corner",
-           "podcast": "Podcast split screen: two people one above the other, one full screen, switching with the camera"}
+           "podcast": "Podcast split screen: two people one above the other, one full screen, switching with the camera",
+           "track": "Follow the speaker: full screen, the frame follows the person as they move"}
 _FILLS = ("crop", "left", "right", "gameplay")      # layouts where the picture covers the whole frame
 
 
@@ -319,12 +339,17 @@ def _round_box(x0, y0, x1, y1, r):
             f"l {n(x0)} {n(y0 + r)} b {n(x0)} {n(y0)} {n(x0)} {n(y0)} {n(x0 + r)} {n(y0)}")
 
 
-_SCRIPT_RANGES = {"ur": re.compile(r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]"), "hi": re.compile(r"[\u0900-\u097F]")}
+_SCRIPT_RANGES = {"ur": re.compile(r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]"), "hi": re.compile(r"[\u0900-\u097F]"),
+                  "vi": re.compile(r"[ăâđêôơưĂÂĐÊÔƠƯ\u1EA0-\u1EF9]")}   # the letters only Vietnamese has
 
 
 def _in_script(text, script) -> bool:
-    """Is this text written (mostly) in the given script's own letters (Urdu or Devanagari)?"""
+    """Is this text written (mostly) in the given script's own letters (Urdu or Devanagari), or, for "vi", in
+    Vietnamese (any of its own letters in it at all: one is enough, a heading with a single such letter would
+    still show a box in the heading's own font)?"""
     rx, letters = _SCRIPT_RANGES.get(script), [c for c in str(text or "") if c.isalpha()]
+    if script == "vi":
+        return bool(rx and any(rx.match(c) for c in letters))
     return bool(rx and letters and sum(1 for c in letters if rx.match(c)) >= len(letters) / 2)
 
 
@@ -364,6 +389,11 @@ def build_ass(words, start, end, hook, style_name, highlight, hook_y, cap_y, not
         # the heading keeps its own font and design: the script's font only when the heading itself is written in it
         if _in_script(hook, script):
             hook_look = dict(hook_look or templates.clean_look({})["hook"], font=name, upper=False)
+    elif roman.has_cyrillic(" ".join(w.get("w", "") for w in words)):
+        st.update(font=cyrillic_font(st["font"], "Ж"))
+    if roman.has_cyrillic(hook) and not _in_script(hook, script):
+        hl = hook_look or templates.clean_look({})["hook"]
+        hook_look = dict(hl, font=cyrillic_font(hl["font"], hook))
     words = [dict(w, s=w["s"] - CAPTION_LEAD, e=w["e"] - CAPTION_LEAD) for w in words]
     strong = {_key(h) for h in highlight if _key(h)}
     for w in words:                     # numbers and shouted words pop even when the AI picked no highlights
@@ -392,11 +422,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ev = _hook_events(_clean(hook), dur, hook_y, info, hook_look) if show_hook else []
     note = _clean(note)[:60]
     if note:                            # the campaign's fixed line (a tag, a link), small, just under the heading
-        nf, ns = _Font.get(HOOK["font"]), 46
+        nfont = cyrillic_font(HOOK["font"], note)
+        nf, ns = _Font.get(nfont), 46
         if nf.width(note, ns) > 940:
             ns = max(26, int(ns * 940 / nf.width(note, ns)))
         ny = ((info or {}).get("bottom") or hook_y) + 50
-        ev.append(f"Dialogue: 4,{_ts(0)},{_ts(dur)},Note,,0,0,0,,{{\\an5\\pos({W // 2},{ny:.0f})\\fs{ns}}}{note}")
+        fn = f"\\fn{nfont}" if nfont != HOOK["font"] else ""
+        ev.append(f"Dialogue: 4,{_ts(0)},{_ts(dur)},Note,,0,0,0,,{{\\an5\\pos({W // 2},{ny:.0f})\\fs{ns}{fn}}}{note}")
     f = _Font.get(st["font"])
     inside = [dict(w, w=_clean(w["w"])) for w in words if w["s"] >= start - 0.05 and w["s"] < end]
     inside = sorted((w for w in inside if w["w"]), key=lambda w: w["s"])
@@ -603,7 +635,7 @@ def needed_height(look, cam_src=None, aspect=16 / 9) -> int:
         return max(dw / (rw * aspect), dh / rh) / SLACK
     if cam and cam["stack"]:
         dw, dh = W, H - cam["bh"]
-    elif look["layout"] in _FILLS or look["layout"] == "podcast":    # a podcast split enlarges narrow parts
+    elif look["layout"] in _FILLS or look["layout"] in ("podcast", "track"):    # these enlarge narrow parts
         dw, dh = W, H
     elif look["layout"] == "zoom":
         dw, dh = W, 1000
@@ -745,10 +777,19 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
             traceback.print_exc()
         if not podcast:
             want = "blur"
+    follow = None
+    if want == "track":                   # the frame follows the person speaking (studio/track.py)
+        try:
+            follow = track.plan(src, start, end, seen_w, seen_h, crop)
+        except Exception:  # noqa: BLE001 - the clip is still made, filling the screen from the middle
+            traceback.print_exc()
+        want = "crop"
     layout, fg_h, hook_y, cap_y = geometry(seen_w, seen_h, want)
     if podcast:
         layout, hook_y, cap_y = "podcast", 200, H // 2
-    cam = None if podcast else cam_plan(look.get("cam"), look.get("cam_src") or extras.get("cam"), src_w, src_h)   # drawn on the style, else found
+    if follow:
+        layout = "track"
+    cam = None if podcast or follow else cam_plan(look.get("cam"), look.get("cam_src") or extras.get("cam"), src_w, src_h)   # drawn on the style, else found
     # The gameplay layout: the webcam (found in pixels of the source, clip["facecam"]) in the top corner of the game,
     # and the heading just below it. With a style's own cam box, that box is used instead.
     face = clip.get("facecam") if layout == "gameplay" and not cam and not gs else None
@@ -779,8 +820,10 @@ def render_clip(src: Path, out_dir: Path, name: str, clip: dict, words: list, sr
         # Owner-approved B-roll / zooms (studio/broll.py) are drawn before the
         # captions, so caption text always stays readable on top of them.
         effects = broll.approved_effects(clip)
+        mus = music.resolve(clip, out_dir)          # background music under the clip's own sound, if set
         got = _render_in(work, src, out_dir, name, start, end, layout, fg_h, ass, look, cam, crop, face, info, extras, meta,
-                         picture=split.graph(podcast, crop) if podcast else "", effects=effects)
+                         picture=split.graph(podcast, crop) if podcast else track.graph(follow, crop) if follow else "",
+                         effects=effects, music=mus)
         return dict(got, layout=layout)
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -840,7 +883,7 @@ def _apply_effects(fc, last, effects, more, n):
 
 
 def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layout, fg_h, ass: str, look, cam, crop, face,
-               info, extras, meta, picture="", effects=None) -> dict:
+               info, extras, meta, picture="", effects=None, music=None) -> dict:
     global _qsv_ok
     (work / f"{name}.ass").write_text(ass, encoding="utf-8")
     (work / "f").mkdir()
@@ -888,11 +931,31 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     # second ffmpeg pass decoding the finished MP4 again. Same frame, same JPEG quality.
     cover_t = min(1.2, (end - start) / 2)
     cover_frame = max(0, int(round(cover_t * config.OUT_FPS)))
+    # Background music (studio/music.py): the clip's own sound, normalised and turned down to its "duck" share,
+    # mixed with the looped song at its volume, faded in and out. Without music the sound is mapped as before.
+    amap, af = "0:a:0", ["-af", AUDIO]
+    if music and Path(music.get("path") or "").is_file() and end - start >= 0.6:
+        total = end - start
+        more += ["-stream_loop", "-1", "-i", str(music["path"])]
+        at = min(max(0.0, float(music.get("at") or 0)), max(0.0, total - 0.3))
+        fo = min(max(0.0, float(music.get("fade_out") or 0)), total / 2)
+        fi = float(music.get("fade_in") or 0)
+        fades = (f",afade=t=in:d={fi:.3f}" if fi else "") + (f",afade=t=out:st={max(0.0, total - fo):.3f}:d={fo:.3f}" if fo else "")
+        fc = fc.rstrip()
+        if fc.endswith(";"):
+            fc = fc[:-1]
+        fc += (f";[0:a]aformat=sample_rates=48000:channel_layouts=stereo,{AUDIO},"
+               f"volume={float(music.get('duck', 100)) / 100:.3f}[aown];"
+               f"[{n}:a]atrim=start={at:.3f},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,"
+               f"volume={float(music.get('vol', 35)) / 100:.3f}{fades}[amus];"
+               f"[aown][amus]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+        n += 1
+        amap, af = "[aout]", []
     fc += f";[{last}]split=2[venc][vjpg];[vjpg]select='eq(n,{cover_frame})',trim=end_frame=1[vcover]"
     with _render_slot() as threads:
         base = ["ffmpeg", "-y", "-v", "error", "-threads", str(threads), "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(src), *more,
-                "-filter_complex", fc, "-map", "[venc]", "-map", "0:a:0",
-                "-af", AUDIO,
+                "-filter_complex", fc, "-map", "[venc]", "-map", amap,
+                *af,
                 "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
         for k, v in (meta or {}).items():
             if v:

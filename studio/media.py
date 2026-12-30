@@ -981,6 +981,17 @@ def probe(path: Path) -> dict:
     return {"width": w, "height": h, "duration": float(data["format"]["duration"])}
 
 
+def frames(video: Path, n: int = 12) -> list:
+    """n small frames spread evenly over a video file, as JPEG bytes (only key frames are read, so this is quick)."""
+    import tempfile
+    d = max(1.0, probe(video)["duration"])
+    with tempfile.TemporaryDirectory() as t:
+        run(["ffmpeg", "-y", "-loglevel", "error", "-skip_frame", "nokey", "-i", str(video), "-an",
+             "-vf", f"fps={n / d:.6f}:start_time={d / n / 2:.3f},scale=-2:240", "-frames:v", str(n), "-q:v", "4",
+             str(Path(t) / "f%02d.jpg")], timeout=90)
+        return [f.read_bytes() for f in sorted(Path(t).glob("f*.jpg"))]
+
+
 def extract_audio(src: Path, wav: Path):
     # first_pts=0 pads any gap before the audio starts, so second 0 of the wav is second 0 of the file
     # -t: never more audio than the longest video allowed, whatever the file claims about itself
