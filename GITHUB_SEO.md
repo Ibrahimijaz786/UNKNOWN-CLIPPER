@@ -1,10 +1,10 @@
 # GitHub metadata and announcement drafts
 
-## GitHub About description
+## Suggested GitHub About description
 
-Free self-hosted AI clipper for YouTube, Twitch and Kick: captioned Shorts, multi-key failover, Discord bot and Docker Compose.
+Self-hosted AI clipper: text editing, virality/hook/pacing scores, SRT/XML/FCPXML exports, MCP server, multi-key failover, Discord bot and Docker Compose.
 
-Character count: 127 (including spaces and punctuation; verify after any edit). Keep the final description under GitHub's 160-character limit.
+Character count: 154 (including spaces and punctuation). Keep the final description under GitHub's 160-character limit.
 
 ## GitHub homepage
 
@@ -13,7 +13,7 @@ https://unknownclipping.dpdns.org
 ## Recommended GitHub topics
 
 ```text
-video-clipper, ai-shorts, self-hosted, yt-dlp, ffmpeg, twitch-clips, youtube-shorts, peakcut, roman-urdu, discord-bot, ai-video, video-editing, docker, fastapi, sherpa-onnx, open-source
+video-clipper, ai-shorts, self-hosted, yt-dlp, ffmpeg, twitch-clips, youtube-shorts, peakcut, roman-urdu, discord-bot, ai-video, video-editing, premiere-pro, davinci-resolve, mcp, mcp-server, docker, fastapi, sherpa-onnx, open-source
 ```
 
 Add or remove topics to match the repository's actual feature set; do not add topics that imply a hosted service or a loudness-only fallback.

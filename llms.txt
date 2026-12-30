@@ -7,8 +7,11 @@
 - Accepts YouTube, Twitch and Kick links or uploaded video files.
 - Transcribes speech locally, selects moments with an AI chat model, and renders captioned vertical clips with hooks, titles, descriptions and hashtags.
 - Records live streams and can clip highlights while recording continues.
-- Supports creator workspaces, reversible word/phrase Studio cuts with non-destructive raw clips, persisted virality/hook/pacing scores, cut-aware SRT/FCPXML/xmeml exports, scheduled/automatic posting, an optional Discord bot and optional buffered frame/transcript review.
-- Includes an optional standalone `mcp_server/` FastMCP wrapper (`get_status`, `add_clip_job`, `list_jobs`, `get_job`, `export_clip_srt`) with `UNKNOWN_CLIPPER_URL` and per-user `UNKNOWN_CLIPPER_MCP_TOKEN` authentication (legacy linked-Discord bot authentication remains available). Standard/non-admin users create tokens in Settings → MCP access; only their clipper jobs and SRT exports are exposed, never AI provider settings or AI keys. See `mcp_server/README.md`.
+- Supports creator workspaces, scheduled/automatic posting, an optional Discord bot and optional buffered frame/transcript review.
+- **Text-Based Editing:** clickable word timestamps and reversible word/phrase strike-through cuts; FFmpeg re-renders realign captions without overwriting raw clips.
+- **AI Virality / Hook / Pacing Scoring:** persisted integer scores from 0–100, a crisp reason, legacy defaults, clip-card breakdowns and virality sorting.
+- **SRT / XML / FCPXML exports:** cut-aware SRT, Premiere xmeml XML and Resolve/Final Cut FCPXML with realigned timestamps and sanitized attachment/media filenames.
+- **MCP server (`mcp_server/`):** optional standalone FastMCP wrapper with `get_status`, `add_clip_job`, `list_jobs`, `get_job` and `export_clip_srt`; configure `UNKNOWN_CLIPPER_URL` and per-user `UNKNOWN_CLIPPER_MCP_TOKEN` (linked-Discord bot auth remains available). It exposes only owner-scoped clipper jobs/status and SRT exports, never AI keys or provider settings. See `mcp_server/README.md`.
 - Supports Roman Urdu and Roman Hindi (Hinglish) captions with preserved word timings, plus Urdu and Hindi script caption fonts. Arabic and Hindi speech are supported with additional speech models; Arabic clips produce English captions by default. Upstream Russian/Cyrillic and Vietnamese caption support is not ported in this fork.
 
 ## AI providers
@@ -24,6 +27,14 @@ There is no loudness-only clipping fallback in Unknown Clipper. If no working AI
 ## Multi-key AI failover
 
 Unknown Clipper stores multiple keys per provider and multiple providers in a vault. It tests models, remembers usable models, tries the active provider first and then saved fallbacks, and switches to the next working provider when one goes down. Adding or switching keys does not erase other saved keys.
+
+## Studio editing, virality and exports
+
+The Studio provides clickable word timestamps, reversible word/phrase strike-through cuts, FFmpeg `trim`/`atrim` segment concatenation and realigned captions without overwriting raw clips. New AI clip schemas require integer `virality_score`, `hook_score` and `pacing_score` values (0–100) and a crisp one-to-two-sentence reason; legacy-schema fallback and deterministic defaults keep older providers and job files usable. Clip cards include virality badges, expandable score reasons and a persistent **Sort by Virality Score** toggle. SRT, FCPXML and xmeml exports use the edited timeline and sanitized attachment/media names.
+
+## MCP clipper interface
+
+The optional standalone FastMCP wrapper exposes only clipper status/jobs and SRT export. `get_status` includes the token owner's active queue and sanitized usable-provider ids, labels and roles. `add_clip_job` accepts URL, optional instructions, source language, caption language and clip count, while retaining advanced options. `list_jobs` and `get_job` sort finished clips by descending virality score and retain unfinished clips. Authentication remains per-user token or legacy linked-Discord bot authentication; ownership and policy checks are unchanged. Standard/non-admin users create tokens in **Settings → MCP access**; the raw token is shown once and only its hash is stored. Provider readiness is public, but models, addresses, keys and vault settings remain private.
 
 ## Differences from PeakCut
 

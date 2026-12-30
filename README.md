@@ -99,6 +99,10 @@ The PeakCut column describes the current [upstream PeakCut repository](https://g
 | Vietnamese captions | Not ported in this fork | Upstream code includes Vietnamese caption and font support |
 | Buffered vision review | Optional frame + transcript review with two approvals | Optional buffered quality review is documented |
 | ClamAV / Cloudflare WARP | Opt-in installation with `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1`, or run `install-tools.sh` manually | Not listed in the current upstream README |
+| Text-Based Editing | Clickable word timestamps, reversible word/phrase strike-through cuts, non-destructive FFmpeg re-rendering and realigned captions | Upstream mentions Studio cuts, text and music, but not this word-level reversible workflow |
+| AI Virality / Hook / Pacing Scoring | Persisted integer scores from 0–100, a crisp reason, legacy defaults, clip-card breakdowns and virality sorting | Not listed in the current upstream README |
+| Premiere / DaVinci XML, FCPXML and SRT exports | Cut-aware SRT, Premiere xmeml XML and Resolve/Final Cut FCPXML with realigned timings and safe attachment names | Not listed in the current upstream README |
+| MCP server (`mcp_server/`) | Optional standalone FastMCP wrapper for per-user clipper status, jobs and SRT export | Not listed in the current upstream README |
 | Docker Compose | Minimal app image with optional `bot`, `security`, and standalone `mcp` profiles | Upstream documents a Compose deployment with PostgreSQL and Caddy |
 
 ## Choose your AI
@@ -208,13 +212,48 @@ The optional Compose `security` profile runs the official ClamAV sidecar with a 
 
 Open a finished clip in the Studio. Click a word to strike it through, or Shift-click another word to cut a phrase; click a timestamp to play from there. **Apply cuts & re-render** creates a separate edited MP4. Undo, Restore all, and removing cuts never overwrite the original render. Caption words remain in their original Roman Urdu/Hindi spelling, and SRT/XML timings are moved to the edited timeline. New renders keep the source inputs needed to redraw captions; an older clip without those inputs must be made again before word removal, rather than silently leaving cut words burned in.
 
-Each clip can also carry integer `virality_score`, `hook_score` and `pacing_score` values from 0 to 100 plus a crisp `reason`. New AI clip descriptions may include these optional fields; older models and older job files receive bounded deterministic defaults instead of failing. **Score again** asks for a fresh breakdown when AI is configured.
+Each clip carries integer `virality_score`, `hook_score` and `pacing_score` values from 0 to 100 plus a crisp one-to-two-sentence `reason`. New AI clip prompts and schemas require the breakdown; older providers get one legacy-schema attempt and older models/job files receive bounded deterministic defaults instead of failing. Clip cards have separate selection and virality badges, an expandable hook/pacing/reason breakdown, and a persistent **Sort by Virality Score** toggle. **Score again** asks for a fresh breakdown when AI is configured.
 
-The Studio offers SRT, FCPXML and xmeml downloads; clip cards also link to SRT and FCPXML. Exports use the same cuts as the edited video, have safe attachment filenames, and do not expose server paths. The JSON endpoints are `/api/jobs/{jid}/clips/{cid}/words`, `PUT .../edit`, `POST .../virality`, and `GET .../export.srt`, `.../export.fcpxml`, `.../export.xmeml`.
+The Studio offers SRT, FCPXML and xmeml downloads; clip cards also link to SRT and FCPXML. Exports use the same cuts as the edited video, have realigned timestamps, sanitized media/attachment filenames, proper UTF-8 `Content-Disposition` headers, and do not expose server paths. The JSON endpoints are `/api/jobs/{jid}/clips/{cid}/words`, `PUT .../edit`, `POST .../virality`, and `GET .../export.srt`, `.../export.fcpxml`, `.../export.xmeml`.
 
 ## Optional MCP server
 
-`mcp_server/` is a separate, optional FastMCP/official Python SDK stdio server with `get_status`, `add_clip_job`, `list_jobs`, `get_job`, and `export_clip_srt` REST wrappers. Each signed-in user, including a standard/non-admin user, can create a token under **Settings → MCP access**. Copy the raw token once; the app stores only its SHA-256 hash and shows metadata, never the raw token again. Configure the client with `UNKNOWN_CLIPPER_URL` and `UNKNOWN_CLIPPER_MCP_TOKEN`; the existing Discord bot token remains an alternative for a linked account. MCP access is limited to status and clipper-job operations (create/list/get jobs and SRT export) and never exposes AI provider settings or AI-key management. Revoking a token, changing the password, or disabling the account stops its access. See [mcp_server/README.md](mcp_server/README.md) for client configuration and a Cloudflare Quick Tunnel note. The opt-in Compose profile is `mcp`; it is not part of the default containers.
+`mcp_server/` is a separate, optional FastMCP/official Python SDK stdio server with `get_status`, `add_clip_job`, `list_jobs`, `get_job`, and `export_clip_srt` REST wrappers. `get_status` reports the token owner's active queue and public provider ids/labels/readiness; `add_clip_job` accepts a URL plus optional `instructions`, `language`, `caption_language` and `clip_count` (advanced `options` remain available). `list_jobs` and `get_job` return finished clips sorted by virality score. Each signed-in user, including a standard/non-admin user, can create a token under **Settings → MCP access**. Copy the raw token once; the app stores only its SHA-256 hash and shows metadata, never the raw token again. Configure the client with `UNKNOWN_CLIPPER_URL` and `UNKNOWN_CLIPPER_MCP_TOKEN`; the existing Discord bot token remains an alternative for a linked account. MCP access is limited to status and clipper-job operations (create/list/get jobs and SRT export); provider settings, models, addresses, keys and key management are never exposed. Revoking a token, changing the password, or disabling the account stops its access. See [mcp_server/README.md](mcp_server/README.md) for client configuration and a Cloudflare Quick Tunnel note. The opt-in Compose profile is `mcp`; it is not part of the default containers.
+
+### Run `mcp_server/`
+
+From the repository root, create an isolated environment and start the stdio server:
+
+```bash
+python -m venv .venv-mcp
+. .venv-mcp/bin/activate  # macOS/Linux; Windows: .venv-mcp\Scripts\activate
+pip install -r mcp_server/requirements.txt
+python -m mcp_server.server
+```
+
+Set `UNKNOWN_CLIPPER_URL` to the app address and `UNKNOWN_CLIPPER_MCP_TOKEN` to the token created in **Settings → MCP access**. The server uses stdio and does not open a public port itself.
+
+### Claude Desktop / Cursor configuration
+
+Save this JSON as `claude_desktop_config.json`, or as Cursor's `.cursor/mcp.json`. Replace both repository-path placeholders and the token placeholder. The command points to the virtual-environment interpreter created above; on Windows, use the absolute path to `.venv-mcp\Scripts\python.exe` instead.
+
+```json
+{
+  "mcpServers": {
+    "unknown-clipper": {
+      "command": "/absolute/path/to/UNKNOWN-CLIPPER/.venv-mcp/bin/python",
+      "args": ["-m", "mcp_server.server"],
+      "cwd": "/absolute/path/to/UNKNOWN-CLIPPER",
+      "env": {
+        "UNKNOWN_CLIPPER_URL": "http://127.0.0.1:8765",
+        "UNKNOWN_CLIPPER_MCP_TOKEN": "YOUR_PER_USER_MCP_TOKEN"
+      }
+    }
+  }
+}
+```
+
+Never commit the real token. See [mcp_server/README.md](mcp_server/README.md) for Discord-bot authentication, tool arguments, and the optional Compose profile.
 
 ## Posting your clips
 
@@ -306,6 +345,14 @@ It supports **Roman Urdu and Roman Hindi (Hinglish)** captions with word timings
 ### How does multi-key AI failover work?
 
 You can save multiple keys per provider and multiple providers. Unknown Clipper tests models, remembers which ones work, tries the active provider first and then saved fallbacks, and switches to the next working provider when one goes down. Adding or switching keys does not erase the other saved keys.
+
+### Can I export clips to Premiere Pro or DaVinci Resolve?
+
+Yes. Download **SRT** for captions, **FCPXML** for DaVinci Resolve/Final Cut, or **Premiere xmeml XML** for Premiere Pro/Final Cut Pro 7. Exports follow the saved cuts and use realigned timestamps. The XML references the raw clip's MP4 filename, not a server path; place that MP4 beside the export or update its path in your editor.
+
+### Can AI agents control Unknown Clipper via MCP?
+
+Yes, through the optional `mcp_server/` stdio server. Create a per-user token in **Settings → MCP access**, configure `UNKNOWN_CLIPPER_URL` and `UNKNOWN_CLIPPER_MCP_TOKEN`, then use the Claude Desktop/Cursor snippet above. Agents can check status, create/list/get jobs and export SRT; they cannot manage AI keys or provider settings.
 
 ### Are ClamAV and Cloudflare WARP required?
 
