@@ -1,7 +1,7 @@
 """Everything only an admin may do: the numbers on /admin, and switching accounts off.
 
-Who is an admin is the `is_admin` value on their row in the users table and nothing else. No web request can
-change it, and no email address is special in the code. It is set by hand, on the server:
+Who is an admin is the `is_admin` value on their row in the users table and nothing else. No email address is
+special in the code. Role changes are restricted to the server command line and admin-only web routes:
 
     python -m studio.admin list
     python -m studio.admin grant someone@example.com
@@ -254,10 +254,59 @@ def set_disabled(admin, uid: str, off) -> dict:
         c.execute(db.users.update().where(db.users.c.id == uid).values(disabled=off))
         if off:
             c.execute(db.sessions.delete().where(db.sessions.c.user_id == uid))   # signed out everywhere, at once
+            # Do not let an old MCP credential become valid again if the account is re-enabled.
+            c.execute(db.mcp_tokens.update().where(db.mcp_tokens.c.user_id == uid,
+                                                   db.mcp_tokens.c.revoked_at.is_(None)).values(revoked_at=time.time()))
         _log(c, admin.id, "disable" if off else "enable", uid)
     from . import auth
     auth.forget(uid)
     return {"ok": True, "disabled": off}
+
+
+# ---------------------------------------------------------------- account access
+ACCESS_CHOICES = {"admin", "whitelist", "non_whitelist"}
+
+
+def _prevent_last_admin_removal(c, uid: str):
+    other_admin = c.execute(sa.select(sa.func.count()).select_from(db.users).where(
+        db.users.c.is_admin == sa.true(), db.users.c.id != uid)).scalar()
+    if not other_admin:
+        raise Refused("Keep at least one admin account.")
+
+
+def set_access(admin, uid: str, access: str) -> dict:
+    """Set one account's role/whitelist choice in a single transaction.
+
+    ``admin`` grants admin access, ``whitelist`` makes a normal whitelisted
+    user, and ``non_whitelist`` makes a normal user without whitelist access.
+    An admin keeps any existing whitelist row while admin (admins bypass the
+    whitelist anyway); choosing one of the other options makes that choice
+    explicit.  The last admin cannot be demoted.
+    """
+    if access not in ACCESS_CHOICES:
+        raise Refused("Choose Admin, Whitelisted, or Not whitelisted.")
+    with db.engine.begin() as c:
+        target = c.execute(sa.select(db.users).where(db.users.c.id == uid)).first()
+        if not target:
+            raise Refused("No such account", 404)
+        make_admin = access == "admin"
+        if target.is_admin and not make_admin:
+            _prevent_last_admin_removal(c, uid)
+        c.execute(db.users.update().where(db.users.c.id == uid).values(is_admin=make_admin))
+        if access == "whitelist":
+            if not c.execute(sa.select(db.clipping_whitelist.c.user_id).where(
+                    db.clipping_whitelist.c.user_id == uid)).first():
+                c.execute(db.clipping_whitelist.insert().values(user_id=uid, added_at=time.time()))
+        elif access == "non_whitelist":
+            c.execute(sa.delete(db.clipping_whitelist).where(db.clipping_whitelist.c.user_id == uid))
+        if target.is_admin and not make_admin:
+            # An old admin session must not retain elevated permissions after
+            # demotion.  Other role/whitelist changes also clear the cache.
+            c.execute(sa.delete(db.sessions).where(db.sessions.c.user_id == uid))
+        _log(c, admin.id, "clipping_access", uid, access)
+    from . import auth
+    auth.forget(uid)
+    return {"ok": True, "user_id": uid, "access": access}
 
 
 # ---------------------------------------------------------------- by hand, on the server
@@ -267,10 +316,14 @@ def set_admin(email: str, on: bool) -> bool:
         r = c.execute(sa.select(db.users).where(db.users.c.email == email)).first()
         if not r:
             return False
+        if r.is_admin and not on:
+            _prevent_last_admin_removal(c, r.id)
         c.execute(db.users.update().where(db.users.c.id == r.id).values(is_admin=on))
         if not on:
             c.execute(db.sessions.delete().where(db.sessions.c.user_id == r.id))
         _log(c, r.id, "role:admin" if on else "role:user", r.id, "set from the server command line")
+    from . import auth
+    auth.forget(r.id)
     return True
 
 
@@ -282,7 +335,12 @@ def _cli(argv):
                 print(f"{'admin' if r.is_admin else 'user ':5}  {'disabled' if r.disabled else '        '}  {r.email}")
         return 0
     if len(argv) == 2 and argv[0] in ("grant", "revoke"):
-        if not set_admin(argv[1], argv[0] == "grant"):
+        try:
+            changed = set_admin(argv[1], argv[0] == "grant")
+        except Refused as e:
+            print(str(e))
+            return 1
+        if not changed:
             print(f"No account with the email {argv[1]}. They need to sign up first.")
             return 1
         print(f"{argv[1]} is now {'an admin' if argv[0] == 'grant' else 'a normal user'}.")

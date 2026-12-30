@@ -42,6 +42,24 @@ services:
     restart: unless-stopped
     init: true
 
+  mcp:
+    profiles: ["mcp"]
+    build:
+      context: .
+      dockerfile: mcp_server/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      UNKNOWN_CLIPPER_URL: "${UNKNOWN_CLIPPER_URL:-http://app:8765}"
+      UNKNOWN_CLIPPER_MCP_TOKEN: "${UNKNOWN_CLIPPER_MCP_TOKEN:-}"
+      UNKNOWN_CLIPPER_BOT_TOKEN: "${UNKNOWN_CLIPPER_BOT_TOKEN:-}"
+      UNKNOWN_CLIPPER_DISCORD_ID: "${UNKNOWN_CLIPPER_DISCORD_ID:-}"
+    depends_on:
+      - app
+    restart: unless-stopped
+    init: true
+
   security:
     profiles: ["security"]
     # Official ClamAV image; its default entrypoint runs clamd/freshclam.

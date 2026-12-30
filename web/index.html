@@ -2424,17 +2424,15 @@ main{height:calc(100vh - 16px);height:calc(100dvh - 16px)}
   #selbar b{flex:1 1 100%;margin:0 0 4px}
   #selbar .btn{flex:1 1 44%;white-space:normal}
 }
-/* Phones: header actions like Manage — compact natural-width pills on one right-aligned row (not stretched
-   grid cells), the promo links (Star / Join Discord, the only <a class="btn"> ever in #actions) as icon-only
-   squares, and the composer bar wraps tidily with nothing orphaned at the far edge. */
+/* Phones: the Home actions are a deliberate 2 × 2 grid.  #actions is moved
+   below the sticky header by placeActions(), so style both that location and
+   the header location (there is a brief frame before the move).  Other pages
+   keep their compact, wrapping action rows. */
 @media (max-width:760px){
   .topbar #actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
-  .topbar #actions:has(> :nth-child(3)){display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
-  .topbar #actions .btn,.topbar #actions:has(> :nth-child(3)) .btn{width:auto;height:40px;min-height:40px;padding:0 12px;font-size:13px;overflow:hidden}
-  .topbar #actions .btn svg,.topbar #actions:has(> :nth-child(3)) .btn svg{width:16px;height:16px}
+  .topbar #actions .btn{width:auto;height:40px;min-height:40px;padding:0 12px;font-size:13px;overflow:hidden}
+  .topbar #actions .btn svg{width:16px;height:16px}
   .topbar #actions a.btn{display:none}
-  .topbar #actions.home4 a.btn,.topbar #actions.home4:has(> :nth-child(3)) a.btn{display:inline-flex;flex:1 1 calc(50% - 4px);width:auto;min-width:0;height:40px;min-height:40px;justify-content:center;font-size:12.5px;gap:8px}
-  .topbar #actions.home4 a.btn svg{width:16px;height:16px}
   #main>#actions{width:100%;padding:2px 16px 12px;background:var(--bg);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;min-width:0}
   #main>#actions .btn{height:40px;min-height:40px;padding:0 12px;font-size:13px;overflow:hidden}
   #main>#actions .btn svg{width:16px;height:16px}
@@ -2443,12 +2441,17 @@ main{height:calc(100vh - 16px);height:calc(100dvh - 16px)}
   #main>#actions .appsbtn{gap:4px;padding-left:6px;padding-right:10px}
   #main>#actions .btn{font-size:12.5px;padding-left:10px;padding-right:10px}
   #main>#actions a.btn{display:none}
-  #main>#actions.home4 a.btn{display:inline-flex;flex:1 1 calc(50% - 4px);width:auto;min-width:0;height:40px;min-height:40px;justify-content:center;font-size:12.5px;gap:8px}
-  #main>#actions.home4 a.btn svg{width:16px;height:16px}
   .topbar.stuck{border-color:transparent}
-  .topbar #actions .ab-stack .ab-logo:first-child,.topbar #actions:has(> :nth-child(3)) .ab-stack .ab-logo:first-child{margin-left:0}
-  .topbar #actions:has(> :nth-child(3)) .appsbtn{padding-left:10px}
+  .topbar #actions .ab-stack .ab-logo:first-child{margin-left:0}
   .topbar #actions .appsbtn{gap:8px;padding-left:8px}
+  /* Keep all four labels visible and give each action the same cell size. */
+  #main>#actions.home4,.topbar #actions.home4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;justify-content:stretch}
+  #main>#actions.home4 .btn,.topbar #actions.home4 .btn{display:flex;width:100%;min-width:0;max-width:none;height:44px;min-height:44px;padding:0 8px;gap:6px;font-size:12px;justify-content:center;overflow:hidden;text-overflow:ellipsis}
+  #main>#actions.home4 a.btn,.topbar #actions.home4 a.btn{display:flex}
+  #main>#actions.home4 .btn svg,.topbar #actions.home4 .btn svg{width:16px;height:16px}
+  #main>#actions.home4 .appsbtn,.topbar #actions.home4 .appsbtn{gap:4px;padding-left:6px;padding-right:6px}
+  #main>#actions.home4 .ab-logo,.topbar #actions.home4 .ab-logo{width:18px;height:18px;margin-left:-8px}
+  #main>#actions.home4 .ab-stack .ab-logo:first-child,.topbar #actions.home4 .ab-stack .ab-logo:first-child{margin-left:0}
   .composer-bar{gap:8px}
   .composer-bar>.chip,.composer-bar>.pick,.composer-bar>.tpc{flex:1 1 42%;min-width:0}
   .composer-bar .chip{height:40px;max-width:100%}
@@ -2514,6 +2517,7 @@ body{touch-action:manipulation}
 <div class="pop menu" id="acctpop" role="menu" hidden></div>
 
 <script src="/assets/gradient-ascii.js"></script>
+<script src="/assets/studio-edit.js"></script>
 <script>
 /* ============================================================ helpers */
 const $ = (s, r = document) => r.querySelector(s);
@@ -2590,10 +2594,22 @@ const clock = t => new Date(t * 1000).toLocaleString([], {weekday:"short", hour:
 const when = t => new Date(t * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"});
 const opts = (map, val) => Object.entries(map).map(([k, v]) => `<option value="${esc(k)}"${String(k) === String(val) ? " selected" : ""}>${esc(v)}</option>`).join("");
 
+function policyRefusal(status, message) {
+  if ((status === 403 || status === 413 || status === 429) && /clipping|whitelist|source videos|admin-only|source video is too long/i.test(message)) {
+    setTimeout(() => policyAlert(message), 0);   // server policy refusals get a clear popup, not a generic failed request
+    return true;
+  }
+  return false;
+}
 async function api(path, opt) {
   const r = await fetch(path, opt);
   if (r.status === 401) { location.href = "/login"; throw new Error("Please sign in."); }
-  if (!r.ok) { let d = r.statusText; try { d = (await r.json()).detail || d; } catch {} throw new Error(typeof d === "string" ? d : "Something went wrong"); }
+  if (!r.ok) {
+    let d = r.statusText; try { d = (await r.json()).detail || d; } catch {}
+    const message = typeof d === "string" ? d : "Something went wrong";
+    const error = new Error(message); error.policy = policyRefusal(r.status, message);
+    throw error;
+  }
   return r.json();
 }
 const send = (path, body, method = "POST") => api(path, {method, headers:{"Content-Type":"application/json"}, body:JSON.stringify(body ?? {})});
@@ -2604,6 +2620,17 @@ function toast(msg, kind = "") {
   const box = $("#toasts"); box.append(t);
   try { if (box.matches(":popover-open")) box.hidePopover(); box.showPopover(); } catch {}   // the top layer: above any open dialog
   setTimeout(() => { t.remove(); if (!box.children.length) try { box.hidePopover(); } catch {} }, kind === "bad" ? 7000 : 3200);
+}
+function policyAlert(message) {
+  toast(message, "bad");
+  // Do not steal a dialog that is already being used for another action.  The
+  // toast still explains the refusal in that case; the bell keeps the notice.
+  const d = $("#formdlg");
+  if (!d || d.open || document.querySelector("dialog[open]")) return;
+  d.innerHTML = `<form method="dialog" class="dlg"><h2>Clipping access</h2><p class="help">${esc(message)}</p>
+    <p class="note">Your existing videos and clips are still available. You can try again when the administrator changes this policy or starts a new month.</p>
+    <div class="dlg-foot"><button class="btn primary" value="yes" autofocus>Got it</button></div></form>`;
+  d.onclose = null; d.returnValue = ""; d.showModal();
 }
 const cache = new WeakMap();
 function put(el, html) { if (el && cache.get(el) !== html) { cache.set(el, html); el.innerHTML = html; } }
@@ -2777,7 +2804,7 @@ function aiCard() {
     <p class="ai-sub">${k.ready ? esc(k.model || "") : "Unknown Clipper needs a working AI key to make clips."}</p>
     <div class="ai-stats"><div><b>${(k.today_calls || 0).toLocaleString()}</b><span>AI calls today</span></div>
       <div><b>${fmtK(k.today_tokens)}</b><span>Tokens today</span></div></div>
-    <div class="row">${!k.ready && S.status.user?.is_admin ? `<button class="btn primary" data-act="go" data-v="usage">${ic("plus")}Add AI key</button>` : ""}<button class="btn" data-act="go" data-v="usage">View usage ${ic("arrowr")}</button></div></div>`;
+    <div class="row">${!k.ready && S.status.user ? `<button class="btn primary" data-act="go" data-v="usage">${ic("plus")}Add AI key</button>` : ""}<button class="btn" data-act="go" data-v="usage">View usage ${ic("arrowr")}</button></div></div>`;
 }
 const PLAT = {
   youtube: {name: "YouTube", bg: "#FF0000", fg: "#fff", hint: "https://www.youtube.com/@name",
@@ -2847,6 +2874,11 @@ const getVid = j => `<div class="getvid"><span class="nc-ic">${ic("down")}</span
 const postSoon = () => !S.status.user?.is_admin && !Object.values(S.status.connect || {}).some(Boolean);
 const soonBox = (t = "Posting straight to YouTube, TikTok and Instagram isn't set up on this server yet. An admin can set it up in Settings, Connected apps. For now, download the clip and copy its post text.") => `<div class="soonbox"><span class="pill">Not set up</span><span>${esc(t)}</span></div>`;
 const since = ts => { const m = Math.max(0, Math.round((Date.now() / 1000 - ts) / 60)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
+function canClip() {
+  const p = S.status?.clipping;
+  if (!p) return !!S.status.user?.is_admin;   // while status is loading, keep the old safe admin-only UI
+  return p.is_admin || !clippingBlocked();
+}
 function drawStream() {
   const box = $("#stream"); if (!box) return;
   const c = creator(); if (!c) return;
@@ -2884,7 +2916,7 @@ function drawStream() {
       ? `<button class="btn danger" data-act="stoplive" data-j="${esc(rec)}">${ic("stop")}Stop recording</button><small>Recording now. Clips appear below as they're made.</small>`
       : canClip()
         ? `<button class="btn primary" data-act="golive" data-url="${esc(p.channel)}"><span class="rdot"></span>Record this stream</button><small>Unknown Clipper watches it and clips the best moments as they happen.</small>`
-        : `<small>Only an admin can record streams and make clips on this server.</small>`}</div>`);
+        : `<small>${esc(clippingReason())}</small>`}</div>`);
 }
 function liveOn(c) { return Object.entries(c.profiles || {}).filter(([k, p]) => p.live && c.channels?.[k] === p.channel).sort(([a, p], [b, q]) => (q.channel === c.channel) - (p.channel === c.channel) || a.localeCompare(b)); }
 function statusBadge(c) {
@@ -3127,10 +3159,10 @@ function drawShell() {  const nav = (v, icon, label, extra = "") => `<button cla
     : up && !upd?.doing && up.latest !== upSeen ? `<div class="vb" role="status">${ic("up")}<span>${up.restart ? "<b>The new version is downloaded.</b> Close Unknown Clipper and start it again to use it." : `A new version of Unknown Clipper is out${up.behind ? `: <b>${up.behind} update${up.behind === 1 ? "" : "s"}</b> since yours` : ""}.`}</span>
     ${upd?.can ? `<button class="btn sm primary" data-act="updnow">Update now</button><button class="btn sm" data-act="updhow">What's new</button>` : `<button class="btn sm primary" data-act="updhow">${up.restart ? "What's new" : "How to update"}</button>`}<button class="btn sm ghost" data-act="updlater" aria-label="Hide until the next version">Later</button></div>` : "";
   const toolBar = S.status.no_ffmpeg ? `<div class="vb" role="alert">${ic("warn")}<span><b>Unknown Clipper can't make clips yet: ffmpeg isn't installed on this computer.</b> Open a terminal, run <code>winget install Gyan.FFmpeg</code> (Mac: <code>brew install ffmpeg</code>, Linux: <code>sudo apt install ffmpeg</code>), then close Unknown Clipper and start it again.</span></div>` : "";
-  const aiBar = !toolBar && S.status.ai?.problem && me?.is_admin && S.view !== "usage" ? `<div class="vb" role="status">${ic("warn")}<span><b>The AI isn't answering.</b> ${esc(S.status.ai.problem)} Unknown Clipper can't pick clips until this is fixed.</span><button class="btn sm primary" data-act="go" data-v="usage">Open AI</button></div>` : "";
+  const aiBar = !toolBar && S.status.ai?.problem && me && S.view !== "usage" ? `<div class="vb" role="status">${ic("warn")}<span><b>Your AI isn't answering.</b> ${esc(S.status.ai.problem)} Your clips can't be picked until this is fixed.</span><button class="btn sm primary" data-act="go" data-v="usage">Open AI</button></div>` : "";
   const diskBar = !toolBar && S.status.disk_full && S.view !== "settings" ? `<div class="vb" role="alert">${ic("warn")}<span><b>The drive Unknown Clipper saves to is almost full, so it can't take new videos.</b> Free up space on it, or move Unknown Clipper's folder to a bigger drive.</span>${me?.is_admin ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="storage">Open Storage</button>` : ""}</div>` : "";
   put($("#vbanner"), toolBar ? toolBar : diskBar ? diskBar : aiBar ? aiBar : upBar ? upBar : me && me.verified === false ? `<div class="vb" role="status">${ic("warn")}<span>Confirm your email to start clipping. We sent a link to <b>${esc(me.email)}</b>.</span><button class="btn sm" data-act="resendverify">Send a new link</button></div>`
-    : kk && kk.ready === false && S.view !== "usage" ? `<div class="vb" role="status">${ic("bolt")}<span>${me?.is_admin ? "Add your AI key. Unknown Clipper can't make clips or record until you do." : "The AI isn't set up on this server yet, so no clips can be made."}</span>${me?.is_admin && S.view !== "settings" ? `<button class="btn sm primary" data-act="go" data-v="usage">${ic("plus")}Add AI key</button>` : ""}</div>` : "");
+    : kk && kk.ready === false && S.view !== "usage" ? `<div class="vb" role="status">${ic("bolt")}<span>${me ? "You haven't added an AI key yet. Unknown Clipper can't make clips or record until you do." : "The AI isn't set up on this server yet, so no clips can be made."}</span>${me && S.view !== "settings" ? `<button class="btn sm primary" data-act="go" data-v="usage">${ic("plus")}Add AI key</button>` : ""}</div>` : "");
   put($("#tpic"), pic); $("#tpic").classList.toggle("live", !!(c && (c.live_job || liveOn(c).length)));
   put($("#utabs"), tabs); moveInd(); $(".topbar").classList.toggle("tabbed", !!tabs);
   put($("#title"), `<span>${esc(title)}</span>`); put($("#subtitle"), subHtml ?? esc(sub)); put($("#actions"), act); $("#actions").classList.toggle("home4", S.view === "overview");
@@ -3269,7 +3301,7 @@ document.addEventListener("keydown", e => {      // the suggestion rows are not 
 /* ---------------------------------------------------------------- What's new
    The updates of this release: a card above the Home heading, the Updates page with all of them, and a pop-up shown
    once per release. Plain and formal. */
-const WN_VER = "1.1";                 // the same string as config.RELEASE on the server
+const WN_VER = "1.2";                 // the same string as config.RELEASE on the server
 const WN_TITLE = "Welcome to Unknown Clipper";
 // post: only shown to people who can post from Unknown Clipper yet
 const WN = [
@@ -3285,7 +3317,8 @@ const WN = [
   {ic: "chat", t: "More languages", tag: "New", d: "Pick the spoken language and the caption language for a video or a streamer — including Hinglish (Roman Urdu/Hindi), Urdu, Hindi, Spanish and more."},
   {ic: "bolt", t: "Faster on very long videos", tag: "New", d: "Scoring and verification now run in parallel batches instead of one part at a time, so even 20-hour-plus streams finish far faster."},
   {ic: "down", t: "WARP download rescue", tag: "New", d: "If YouTube blocks or slows this server down, downloads retry through other routes and a Cloudflare WARP tunnel by themselves instead of failing — WARP can also be switched on per job. Routes that worked last time go first, and YouTube's own transcript is used when it has one, so long videos are not re-transcribed for hours."},
-  {ic: "lock", t: "Secured backend", tag: "New", d: "Passwords are kept only as salted scrypt hashes and login sessions only as hashes — never in plain text. Session cookies are HttpOnly and Secure, pages send strict security headers, requests are size-capped, and the admin panel and AI key settings are admin-only."},
+  {ic: "lock", t: "Secured backend", tag: "New", d: "Passwords are kept only as salted scrypt hashes and login sessions only as hashes — never in plain text. Session cookies are HttpOnly and Secure, pages send strict security headers, requests are size-capped, AI keys stay private to each account, and the admin panel remains admin-only."},
+  {ic: "plug", t: "MCP access for your own clips", tag: "New", d: "Standard users can create a personal token in Settings → MCP access for AI clients. It covers clipper status, jobs and SRT export only — never AI provider settings or keys. Tokens are shown once, stored as hashes, and can be revoked at any time."},
   {ic: "shield", t: "Malware protection on uploads", tag: "New", d: "Every uploaded video, the admin's included, must prove it really is a video before clipping starts: program and archive disguises are refused by their first bytes, the container inside must match the file name, a real video stream must be found, and the file is virus-scanned with ClamAV on the server. Harmful files are refused and deleted."},
   {ic: "chart", t: "Admin panel & Reports", tag: "New", d: "Admins get an overview of sign-ups, videos and AI use, plus Users and Feedback. The Reports tab lists every clip that failed to render, why it failed, and what to try next."},
   {ic: "up", t: "One-click updates", tag: "New", d: "Settings, Updates looks for a new version on GitHub every minute. Press Update now, or switch on automatic updates and it installs itself while nothing is recording or being made. Your settings, keys, videos and clips are kept."},
@@ -3868,10 +3901,11 @@ function setTab(t) {
 }
 
 /* ============================================================ add bar */
-const canClip = () => !!S.status.user?.is_admin;      // this server only lets admins make clips
-const adminOnlyBox = `<div class="soonbox"><span class="pill">Admins only</span><span>Only an admin can make clips on this server. Ask the owner for access.</span></div>`;
 function drawAdd(variant) {
-  if (S.status.user && !canClip()) { $("#add").innerHTML = adminOnlyBox; return; }
+  if (clippingBlocked()) {
+    $("#add").innerHTML = `<div class="soonbox"><span class="pill">Clipping paused</span><span>${esc(clippingReason())}</span></div>`;
+    return;
+  }
   const c = creator(), cr = c ? campRules(c, camps(c).find(e => e.key === c.campaign_use)) : null;     // the campaign in use sets the starting options
   $("#add").innerHTML = `<form class="composer ${variant === "hero" ? "big" : "compact"}" id="addform">
     <div class="composer-input">${ic("link")}<input id="url" placeholder="Paste a YouTube, Twitch or Kick video link" autocomplete="off" aria-label="Video link"></div>
@@ -4018,7 +4052,7 @@ function jobOptions() {
   if (capt && (!capt.checked || capt.dataset.overridden)) o.captions = capt.checked;
   if ($("#o_lang")?.value) o.lang = $("#o_lang").value;      // the language spoken
   if ($("#o_caplang")?.value) o.cap_lang = $("#o_caplang").value;   // the captions' language
-  o.warp = true;      // downloads always go through Cloudflare WARP first (YouTube links); there is no toggle
+  o.warp = true;      // use WARP for YouTube links when the admin has enabled it in Server tools
   const mode = $("#o_mode")?.value;      // clipper v3 mode (Balanced is the default and stays unset)
   if (mode && mode !== "balanced") o.mode = mode;
   if (mode === "bangers") { o.all80 = true; o.max_clips = 100; }
@@ -4190,7 +4224,8 @@ async function sendBig(f, who, opts = jobOptions()) {
       if (x.status === 401) { location.href = "/login"; return; }
       if (x.status >= 200 && x.status < 300) { sent[i] = Math.min(s.part, file.size - i * s.part); show(); return ok(); }
       let d = "Upload failed"; try { d = JSON.parse(x.responseText).detail || d; } catch {}
-      const err = new Error(typeof d === "string" ? d : "Upload failed"); err.final = x.status >= 400 && x.status < 500 && x.status !== 408 && x.status !== 429; fail(err);
+      const message = typeof d === "string" ? d : "Upload failed";
+      const err = new Error(message); err.policy = policyRefusal(x.status, message); err.final = err.policy || (x.status >= 400 && x.status < 500 && x.status !== 408); fail(err);
     };
     x.onerror = x.ontimeout = () => fail(new Error("Upload failed. Check your connection."));
     x.send(file.slice(i * s.part, Math.min(file.size, (i + 1) * s.part)));
@@ -4226,7 +4261,8 @@ function sendFile(f, who, opts = jobOptions()) {
       if (x.status === 401) { location.href = "/login"; return; }
       if (x.status >= 200 && x.status < 300) return ok();
       let d = "Upload failed"; try { d = JSON.parse(x.responseText).detail || d; } catch {}
-      fail(new Error(typeof d === "string" ? d : "Upload failed"));
+      const message = typeof d === "string" ? d : "Upload failed";
+      const err = new Error(message); err.policy = policyRefusal(x.status, message); fail(err);
     };
     x.onerror = () => fail(new Error("Upload failed. Check your connection."));
     x.send(fd);
@@ -4248,7 +4284,7 @@ async function makeClips() {      // never leaves the button stuck: anything une
   catch (e) {
     const A = att(); A.busy = false; A.files.forEach(f => { if (f.state === "up") f.state = "ready"; });
     for (const id of PENDING.keys()) S.jobs = S.jobs.filter(x => x.id !== id); PENDING.clear();
-    drawAtt(); render(); toast(`Couldn't start: ${e.message || e}`, "bad");
+    drawAtt(); render(); if (!e.policy) toast(`Couldn't start: ${e.message || e}`, "bad");
   }
 }
 async function makeClipsRun() {
@@ -4299,14 +4335,14 @@ async function makeClipsRun() {
   for (const {l, ph} of links2) {
     l.sending = true; drawAtt();
     try { const j = await send("/api/jobs", {url: l.url, options: opts, creator: who}); l.state = "done"; started += (j && j.jobs ? j.jobs.length : 1); done(ph, j); }
-    catch (e) { l.state = "bad"; l.msg = e.message; failed++; done(ph); }
+    catch (e) { l.state = "bad"; l.msg = e.message; l.policy = !!e.policy; if (!e.policy) failed++; done(ph); }
     l.sending = false; drawAtt();
   }
   for (const {f, ph} of files2) {
     f.state = "up"; f.pct = 0; drawAtt();
     const up = setInterval(() => { ph.progress = Math.max(0.01, (f.pct || 0) / 100 * 0.08); ph.stage = `Uploading ${Math.round(f.pct || 0)}%`; }, 300);
     try { await sendFile(f, who, opts); f.state = "done"; started++; clearInterval(up); ph.stage = "Starting"; await tick(); done(ph); }
-    catch (e) { clearInterval(up); f.state = "error"; f.err = e.message; failed++; done(ph); }
+    catch (e) { clearInterval(up); f.state = "error"; f.err = e.message; f.policy = !!e.policy; if (!e.policy) failed++; done(ph); }
     drawAtt();
   }
   A.links = A.links.filter(l => l.state !== "done");
@@ -4317,7 +4353,7 @@ async function makeClipsRun() {
     tick();
   } else if (failed) {
     // say why right here: people missed the small reason on the video and reported "not working" instead
-    const why = [...A.links.filter(l => l.state === "bad").map(l => l.msg), ...A.files.filter(f => f.state === "error").map(f => f.err)].filter(Boolean);
+    const why = [...A.links.filter(l => l.state === "bad" && !l.policy).map(l => l.msg), ...A.files.filter(f => f.state === "error" && !f.policy).map(f => f.err)].filter(Boolean);
     toast(why.length ? `Couldn't start: ${why[0]}${why.length > 1 ? ` (and ${why.length - 1} more)` : ""}` : "Nothing was started. Check the video below for the reason.", "bad");
   }
 }
@@ -4357,21 +4393,30 @@ const clipDots = c => {
   Object.values(c.posts || {}).filter(p => p.status !== "cancelled").forEach(p => { if (!by[p.platform] || (rank[p.status] || 0) > (rank[by[p.platform].status] || 0)) by[p.platform] = p; });
   const ps = Object.values(by); if (!ps.length) return "";
   return `<span class="cdots">${ps.map(p => `<span class="cpb ${p.status === "posted" ? "ok" : p.status === "failed" ? "bad" : "wait"}" title="${esc(`${APPS_BAR[p.platform]?.[0] || ""} · ${p.status}`)}">${schPlat(p.platform)}</span>`).join("")}</span>`; };
+function clipFile(c) { return c.edit_status === "done" && c.edited_file ? c.edited_file : c.file; }
+function clipCover(c) { return c.edit_status === "done" && c.edited_file && c.edited_cover ? c.edited_cover : c.cover; }
+function clipDuration(c) {
+  if (c.edit_status === "done" && c.edited_file && Array.isArray(c.edit_segments)) {
+    const total = c.edit_segments.reduce((sum, segment) => sum + Math.max(0, Number(segment[1]) - Number(segment[0])), 0);
+    if (Number.isFinite(total) && total > 0) return total;
+  }
+  return c.end - c.start;
+}
 function clipHtml(j, c) {
   const m = `/media/${j.id}/`, a = `data-j="${j.id}" data-c="${esc(c.id)}"`;
-  const body = c.status === "done" ? `<img src="${m}${esc(c.cover)}?v=${c.version}" alt="" loading="lazy"><span class="veil"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.2-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6Z" fill="currentColor"/></svg></span></span>`
+  const body = c.status === "done" ? `<img src="${m}${esc(clipCover(c))}?v=${c.version}.${c.edit_version || 0}" alt="" loading="lazy"><span class="veil"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.2-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6Z" fill="currentColor"/></svg></span></span>`
     : c.status === "error" ? `<span class="making" style="animation:none;color:var(--bad);background:var(--bad-soft)">Could not make this clip. Open it to try again.</span>`
     : `<span class="making">${c.status === "rendering" ? esc(c.stage || "Making this clip…") : "Waiting its turn…"}</span>`;
   const key = `c:${j.id}:${c.id}`, busyClip = c.status === "queued" || c.status === "rendering";
   return `<article class="clip ${sel().has(key) ? "picked" : ""}">
     <button class="shot" data-act="openclip" ${a} aria-label="Open clip: ${esc(c.title || c.hook)}">${body}
-      <span class="badge l ${scoreCls(c.score)}" title="${c.score ? "AI score" : "Made by hand"}">${c.score ? `Score ${c.score}` : "By hand"}</span><span class="badge r">${fmt(c.end - c.start)}</span>${clipDots(c)}</button>
+      <span class="badge l ${scoreCls(c.score)}" title="${c.score ? "AI score" : "Made by hand"}">${c.score ? `Score ${c.score}` : "By hand"}</span><span class="badge r">${fmt(clipDuration(c))}</span>${clipDots(c)}</button>
     <div class="clip-body">
       <div class="ttl2" title="${esc(c.title || c.hook || "")}">${esc(c.title || c.hook || "Untitled clip")}</div>
-      ${c.status === "done" ? `${isRec(c) ? `<span class="pill ok">★ Recommended · ${esc(tierLabel(tierOf(c)))}</span>` : ""}${clipWhere(c)}` : ""}
+      ${c.status === "done" ? `${isRec(c) ? `<span class="pill ok">★ Recommended · ${esc(tierLabel(tierOf(c)))}</span>` : ""}<span class="pill viral" title="${esc(c.virality_reason || c.reason || 'Virality score')}">Viral ${c.virality_score ?? c.score ?? '—'}/100</span>${clipWhere(c)}` : ""}
       <div class="clip-foot">
         ${busyClip ? "" : `<label class="selck" title="Select this clip"><input type="checkbox" data-sel="${key}" ${sel().has(key) ? "checked" : ""} aria-label="Select this clip"></label>`}
-        ${c.status === "done" ? `<a class="btn sm icon ghost" href="${m}${esc(c.file)}?download=1" title="Download" aria-label="Download">${ic("down")}</a>` : ""}
+        ${c.status === "done" ? `<a class="btn sm icon ghost" href="${m}${esc(clipFile(c))}?download=1" title="Download video" aria-label="Download video">${ic("down")}</a><a class="btn sm ghost studio-export" href="/api/jobs/${j.id}/clips/${esc(c.id)}/export.srt" download title="Download cut-aware SRT captions">SRT</a><a class="btn sm ghost studio-export" href="/api/jobs/${j.id}/clips/${esc(c.id)}/export.fcpxml" download title="Download FCPXML edit">XML</a>` : ""}
         <button class="btn sm icon ghost" data-act="copy" ${a} title="Copy post text" aria-label="Copy post text">${ic("copy")}</button>
         ${busyClip ? "" : `<button class="btn sm icon ghost" data-act="delclip" ${a} title="Delete this clip" aria-label="Delete this clip">${ic("trash")}</button>`}
         <span class="grow"></span>
@@ -5027,6 +5072,30 @@ function nextSteps(o) {
   if (S.creators.length && !S.creators.some(c => c.auto_watch)) st.push(["Turn on auto-record", "Record by itself whenever a streamer goes live.", "go:c:" + S.creators[0].id + ":setup"]);
   return st;
 }
+function clippingBlocked() {
+  const p = S.status?.clipping;
+  if (!p || p.is_admin) return false;
+  const limit = Number(p.monthly_limit || 0), used = Number(p.monthly_used || 0);
+  return !p.creation_enabled || (p.whitelist_enabled && !p.whitelisted) || (limit > 0 && used >= limit);
+}
+function clippingReason() {
+  const p = S.status?.clipping;
+  if (!p) return "Only an admin can record streams and make clips on this server.";
+  if (!p.creation_enabled) return "Clipping creation is currently limited to admins. Your existing videos and clips are still available.";
+  if (p.whitelist_enabled && !p.whitelisted) return "Your account is not on the clipping whitelist. Contact the administrator if you need access.";
+  return "You have reached this month's source-video or job limit. Your existing videos and clips are still available.";
+}
+function clippingHome() {
+  const p = S.status?.clipping;
+  if (!p || p.is_admin) return "";
+  const limit = Number(p.monthly_limit || 0), used = Number(p.monthly_used || 0);
+  let title = "Clipping access", body = "";
+  if (!p.creation_enabled) { title = "Clipping is admin-only for now"; body = "The administrator has paused creation for non-admin accounts."; }
+  else if (p.whitelist_enabled && !p.whitelisted) { title = "Whitelist approval needed"; body = "Your account is not on the clipping whitelist."; }
+  else if (limit > 0 && used >= limit) { title = "Monthly source limit reached"; body = `You have used ${used} of ${limit} source videos or jobs this month.`; }
+  else body = limit > 0 ? `${used} of ${limit} source videos or jobs used this month.` : "Your account can create clips.";
+  return `<div class="card" role="status" style="padding:14px 16px;margin-bottom:16px;border-color:${clippingBlocked() ? "var(--brand-line)" : "var(--line)"}"><div class="card-head" style="margin:0"><div><h2>${esc(title)}</h2><p class="sub">${esc(body)}</p></div>${p.whitelist_enabled && !p.is_admin ? `<span class="pill ${p.whitelisted ? "ok" : "warn"}">${p.whitelisted ? "Whitelisted" : "Not whitelisted"}</span>` : ""}</div></div>`;
+}
 function drawOverview() {
   const o = S.overview, box = $("#ov"); if (!o || !box) return;
   const sum = k => o.creators.reduce((a, r) => a + r[k], 0);
@@ -5034,7 +5103,7 @@ function drawOverview() {
   const state = r => r.state === "recording" ? `<span class="pill live"><span class="dot"></span>Recording</span>` : r.state === "waiting" ? `<span class="pill warn">Waiting for live</span>` : `<span class="pill">Idle</span>`;
   const pst = p => p.status === "posted" ? `<span class="pill ok">Posted</span>` : p.status === "failed" ? `<span class="pill bad">Failed</span>` : p.status === "posting" ? `<span class="pill warn">Posting now</span>` : `<span class="pill warn">${clock(p.due_at)}</span>`;
   const steps = nextSteps(o);
-  put(box, `<div class="tiles">
+  put(box, `${clippingHome()}<div class="tiles">
       <div class="tile"><i>${ic("radio")}</i><b>${o.recording}</b><span>Recording now</span></div>
       <div class="tile"><i>${ic("scissors")}</i><b>${sum("clips_today")}</b><span>Clips today</span></div>
       <div class="tile"><i>${ic("send")}</i><b>${sum("posted_today")}</b><span>Posted today</span></div>
@@ -5248,13 +5317,13 @@ function schPick() {      // the filters and the clip grid
   if (f.sort === "fresh") list.sort((x, y) => busy.has(x.j.id + "/" + x.c.id) - busy.has(y.j.id + "/" + y.c.id));
   put($("#schpick"), list.length ? list.map(({j, c, cp}) => { const on = a.j === j.id && a.c === c.id, used = busy.has(j.id + "/" + c.id);
     return `<button type="button" class="sch-pc${on ? " on" : ""}" data-act="schpick" data-j="${esc(j.id)}" data-c="${esc(c.id)}">
-      <span class="sch-pi"><img src="/media/${esc(j.id)}/${esc(c.cover)}?v=${c.version}" alt="" loading="lazy">${c.score ? `<em class="${scoreCls(c.score)}" title="${isRec(c) ? "Recommended" : "AI score"}">${c.score}${isRec(c) ? " ★" : ""}</em>` : ""}<i>${fmt(c.end - c.start)}</i>${used ? `<u>Scheduled</u>` : ""}${on ? `<b class="sch-ok">${ic("check")}</b>` : ""}</span>
+      <span class="sch-pi"><img src="/media/${esc(j.id)}/${esc(clipCover(c))}?v=${c.version}.${c.edit_version || 0}" alt="" loading="lazy">${c.score ? `<em class="${scoreCls(c.score)}" title="${isRec(c) ? "Recommended" : "AI score"}">${c.score}${isRec(c) ? " ★" : ""}</em>` : ""}<i>${fmt(clipDuration(c))}</i>${used ? `<u>Scheduled</u>` : ""}${on ? `<b class="sch-ok">${ic("check")}</b>` : ""}</span>
       <span class="sch-pt">${esc(c.title || c.hook || "Untitled clip")}</span><small>${esc(cp?.name || S.creators.find(x => x.id === j.creator)?.name || j.title || "")}</small></button>`; }).join("")
     : `<p class="help sch-nomatch">No clips match. Clear a filter or the search.</p>`);
 }
 function schSel() {       // the picked clip, at the top of the right side
   const a = S.schAdd, x = schClips().find(x => x.j.id === a.j && x.c.id === a.c);
-  put($("#schsel"), x ? `<div class="sch-selc"><img src="/media/${esc(x.j.id)}/${esc(x.c.cover)}?v=${x.c.version}" alt=""><div><b>${esc(x.c.title || x.c.hook || "Untitled clip")}</b><small>${esc(x.j.title || "")}</small><small>${fmt(x.c.end - x.c.start)}${x.c.score ? ` · Score ${x.c.score}` : ""}</small></div></div>`
+  put($("#schsel"), x ? `<div class="sch-selc"><img src="/media/${esc(x.j.id)}/${esc(clipCover(x.c))}?v=${x.c.version}.${x.c.edit_version || 0}" alt=""><div><b>${esc(x.c.title || x.c.hook || "Untitled clip")}</b><small>${esc(x.j.title || "")}</small><small>${fmt(clipDuration(x.c))}${x.c.score ? ` · Score ${x.c.score}` : ""}</small></div></div>`
     : `<div class="sch-selc none">${ic("film")}<span>Pick a clip on the left</span></div>`);
 }
 const schHl = h => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
@@ -5405,13 +5474,13 @@ document.addEventListener("drop", e => {
 });
 
 /* ============================================================ AI usage */
-// ---- the AI page: the service, model and key (for whoever runs Unknown Clipper), then what the AI has been used for
+// ---- the AI page: this account's service, model and private key, then what its AI has been used for
 // Three steps: pick the service, paste the key, pick a model. As soon as a key is pasted (or one is already saved),
 // the service is asked which text models that key can use, and the person picks from that list. Typing a model id is
 // only offered when the service gives no list (a custom or local service) or for a model the list doesn't show.
 async function drawAiKey() {
   const box = $("#aikey"); if (!box) return;
-  if (!S.status.user?.is_admin) { box.innerHTML = ""; return; }
+  if (!S.status.user) { box.innerHTML = ""; return; }
   let k;
   try { k = S.ai = await api("/api/ai"); } catch { return; }
   const aprof = k.vault?.providers?.[k.provider];
@@ -5582,7 +5651,7 @@ function hbars(rows) {
 }
 function drawUsage() {
   const k = S.usage, box = $("#usage"); if (!k || !box) return;
-  box.innerHTML = `${k.ready ? "" : `<div class="note">${ic("warn")}<span>${S.status.user?.is_admin ? "No AI key is set, so no clips can be made. Add your key above." : "The AI isn't set up on this server yet, so no clips can be made."}</span></div>`}
+  box.innerHTML = `${k.ready ? "" : `<div class="note">${ic("warn")}<span>You haven't added an AI key for this account, so no clips can be made. Add your key above.</span></div>`}
     <div class="tiles five" style="margin-top:${k.ready ? 0 : 16}px">
       <div class="tile"><i>${ic("bolt")}</i><b>${k.ready ? esc(k.provider || "Ready") : "Not set up"}</b><span>${k.ready && k.model ? esc(k.model) : "AI service"}</span></div>
       <div class="tile"><i>${ic("clock")}</i><b>${(k.today_calls || 0).toLocaleString()}</b><span>AI calls today</span></div>
@@ -6249,12 +6318,13 @@ document.addEventListener("change", async e => {
 });
 
 /* ============================================================ settings */
-// With sign-in off there is no profile or password to manage. The AI section is for whoever runs the server.
+// With sign-in off there is no profile or password to manage. Each signed-in user has their own AI section.
 // The AI service, model and key are set on the AI page itself (next to what the AI has been used for), not here.
 const setTabs = () => [
   ["auto_schedule", "Auto Schedule", "clock", "Let the AI choose the best times to post, up to 3 times a day"],
   ...(S.status.accounts === false ? [] : [["profile", "Profile", "user", "Your name, email and how you sign in"],
                                           ["security", "Security", "lock", "Password and signing out"]]),
+  ["mcp", "MCP access", "lock", "Tokens for AI clients to manage only your clips"],
   ["apps", "Connected apps", "plug", "Where your clips get posted"],
   ...(S.status.user?.is_admin ? [["speech", "Speech models", "chat", "The languages Unknown Clipper can hear"],
                                   ["storage", "Storage", "folder", "Where videos and clips are kept"],
@@ -6581,6 +6651,18 @@ async function drawGrowth() {
 }
 
 
+function mcpSettingsHtml(tokens, raw = "") {
+  const when = t => t ? new Date(t * 1000).toLocaleString([], {day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit"}) : "Never";
+  return `<section class="set-sec"><h2>MCP access</h2>
+    <p class="help">Create a separate token for an AI client. It can check status and manage only your clipper jobs: create, list, view and export SRT captions. It cannot access AI provider settings or AI keys. The token belongs to you, not to an administrator.</p>
+    ${raw ? `<div class="note" id="mcp-new">${ic("lock")}<span><b>Copy this token now.</b> It is shown only once; Unknown Clipper stores only its hash. After copying, put it in your MCP client's environment, never in a URL or shared chat.<div class="copyrow"><code>${esc(raw)}</code><button class="btn sm" data-act="mcp_copy" data-t="${esc(raw)}">${ic("copy")}Copy token</button></div></span></div>` : ""}
+    <label class="f" style="margin-top:16px"><span>Token name</span><input id="mcp_name" maxlength="80" placeholder="My AI client" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <div class="row" style="margin-top:12px"><button class="btn primary" data-act="mcpcreate">${ic("plus")}Create token</button></div>
+    <h2 style="margin-top:28px">Active tokens</h2>
+    ${tokens.length ? `<div class="tokens-list">${tokens.map(t => `<div class="accrow"><span class="accav" aria-hidden="true">${ic("lock")}</span><div class="acctx"><b>${esc(t.name)}</b><span>Created ${esc(when(t.created_at))} · Last used ${esc(when(t.last_used_at))}</span></div><button class="btn sm ghost" data-act="mcprevoke" data-id="${esc(t.id)}">Revoke</button></div>`).join("")}</div>` : `<p class="help">No active tokens yet.</p>`}
+    <p class="help" style="margin-top:12px">Revoking a token stops that AI client immediately. Changing your password also revokes your MCP tokens.</p></section>`;
+}
+
 async function drawSettings() {
   const box = $("#sform"); if (!box) return;
   const gen = S.setGen = (S.setGen || 0) + 1;   // tapping another settings tab supersedes this draw: after each await below, only the newest draw may touch the page
@@ -6637,6 +6719,11 @@ async function drawSettings() {
       clearTimeout(S.speechTimer);
       if (r.models.some(m => m.state === "downloading")) S.speechTimer = setTimeout(() => { if (S.stab === "speech" && $("#sform")) drawSettings(); }, 1500);
       else if (S.speechTimer) { S.speechTimer = null; const fresh = await api("/api/status"); if (gen === S.setGen) S.status = fresh; }
+    }
+    if (tab === "mcp") {
+      const r = await api("/api/mcp/tokens");
+      if (gen !== S.setGen) return;
+      body.innerHTML = mcpSettingsHtml(r.tokens || []);
     }
     if (tab === "profile") {
       const joined = me.created_at ? new Date(me.created_at * 1000).toLocaleDateString([], {day: "numeric", month: "long", year: "numeric"}) : "";
@@ -6802,8 +6889,8 @@ function openClip(jid, cid) { D.jid = jid; D.cid = cid; D.sig = ""; drawClipDlg(
 function drawClipDlg(full) {
   const j = jobOf(D.jid), c = j?.clips.find(x => x.id === D.cid), dlg = $("#clipdlg");
   if (!c) { if (dlg.open) dlg.close(); return; }
-  const m = `/media/${j.id}/`, sig = c.status + c.version;
-  const stage = c.status === "done" ? `<div class="vp"><video src="${m}${esc(c.file)}?v=${c.version}" poster="${m}${esc(c.cover)}?v=${c.version}" autoplay muted playsinline></video>
+  const m = `/media/${j.id}/`, sig = c.status + c.version + (c.edit_status || "") + (c.edit_version || 0);
+  const stage = c.status === "done" ? `<div class="vp"><video src="${m}${esc(clipFile(c))}?v=${c.version}.${c.edit_version || 0}" poster="${m}${esc(clipCover(c))}?v=${c.version}.${c.edit_version || 0}" autoplay muted playsinline></video>
       <button type="button" class="vp-big" aria-label="Play">${VP.play}</button>
       <div class="vp-bar"><button type="button" class="vp-b vp-pp" aria-label="Play or pause">${VP.pause}</button>
         <input type="range" class="vp-seek" min="0" max="1000" value="0" step="1" aria-label="Seek"><span class="vp-t">0:00</span>
@@ -6825,9 +6912,10 @@ function drawClipDlg(full) {
       <div class="ce2-l"><div class="ce2-box"><div id="stage" class="ce2-vid">${stage}</div></div></div>
       <div class="ce2-r">
         <div class="ce3-head"><div><b title="${esc(c.title || c.hook || "")}">${esc(c.title || c.hook || "Untitled clip")}</b>
-          <span>${fmt(c.end - c.start)}${cr ? ` · ${esc(cr.name)}` : ""}${c.score ? ` · Score ${c.score}` : ""}</span>
+          <span>${fmt(clipDuration(c))}${cr ? ` · ${esc(cr.name)}` : ""}${c.score ? ` · Score ${c.score}` : ""}</span>
           ${cp ? `<span class="ce3-camp cc${cp.color}"><i></i>${esc(cp.name)}</span>` : ""}</div>
           <button class="btn icon ghost sm" data-act="closedlg" aria-label="Close">${ic("x")}</button></div>
+        <div id="studio-edit" class="studio-edit"></div>
         <div class="ce3-f"><label>Title <small id="cdsaved"></small><button type="button" class="btn sm ghost ce3-ai" data-act="writetext">${ic("bolt")}Write again with AI</button> <button type="button" class="btn sm ghost ce3-ai" data-act="hookideas">${ic("bolt")}Hook ideas</button></label><input data-tx="title" maxlength="100" value="${esc(c.title)}" placeholder="What the post is called"></div>
         <div id="cdhooks" class="cdhooks" hidden></div>
         <div class="ce3-f"><label>Caption</label><textarea data-tx="description" rows="3" maxlength="2000" placeholder="Write a caption">${esc(c.description)}</textarea></div>
@@ -6843,12 +6931,13 @@ function drawClipDlg(full) {
           <div id="cdlater" hidden><div id="cdcal"></div><div id="schtp"></div></div>
           <button class="btn primary ce-go" data-act="cdgo">${ic("send")}Post now</button>`)
         : `<div class="ce-empty">${ic("plug")}<span>Connect an account to post.</span><button class="btn sm" data-act="go" data-v="settings" data-t="apps">Connect</button></div>`}
-        <div class="ce-foot">${c.status === "done" ? `<a class="btn sm ghost" href="${m}${esc(c.file)}?download=1">${ic("down")}Download</a>` : ""}<span class="grow"></span>
+        <div class="ce-foot">${c.status === "done" ? `<a class="btn sm ghost" href="${m}${esc(clipFile(c))}?download=1">${ic("down")}Download</a>` : ""}<span class="grow"></span>
           <button class="btn sm ghost" data-act="delclip" data-j="${j.id}" data-c="${esc(c.id)}">${ic("trash")}Delete</button></div>
       </div></div>`;
     cdCal(); schTp(); cdLabel(); vpWire();
   } else if (D.sig !== sig) { $("#stage").innerHTML = stage; vpWire(); }
   D.sig = sig;
+  if (window.StudioEdit) window.StudioEdit.draw(j, c);
   put($("#dposts"), c.status === "done" ? clipWhere(c, true) : "");
 }
 // The clip as it will look with the changes, drawn over its own cover frame: the video band where the layout puts it,
@@ -6861,7 +6950,7 @@ function cdPaint() {
   const y = v => (v / 19.2).toFixed(2) + "%", k = g.h / o.h;
   const words = (c.title || c.hook || "wait for it").replace(/[^\p{L}\p{N}' ]/gu, "").split(/\s+/).filter(Boolean).slice(0, 3);
   const cap = (look.up ? words.map(w => w.toUpperCase()) : words);
-  const cover = `${m}${esc(c.cover)}?v=${c.version}`;
+  const cover = `${m}${esc(clipCover(c))}?v=${c.version}.${c.edit_version || 0}`;
   let logo = "";
   if (e?.logo && cr) {
     const src = campLogoUrl(cr, e), media = isMovie(e.logo) ? `<video src="${src}" muted loop autoplay playsinline></video>` : `<img src="${src}" alt="">`;
@@ -7525,6 +7614,35 @@ document.addEventListener("click", async e => {
     }
     if (a === "storcancel") { await send("/api/storage", {cancel: true}, "PUT"); toast("Kept the current folder", "ok"); return drawSettings(); }
     if (a === "appsetup") { S.setupOpen = d.p && S.setupOpen !== d.p ? d.p : ""; return drawSettings(); }
+    if (a === "mcpcreate") {
+      b.disabled = true;
+      try {
+        const created = await send("/api/mcp/tokens", {name: $("#mcp_name")?.value || ""});
+        let tokens = [];
+        try { tokens = (await api("/api/mcp/tokens")).tokens || []; } catch {}
+        if (S.stab !== "mcp" || !$("#setbody")) return;
+        $("#setbody").innerHTML = mcpSettingsHtml(tokens, created.token);
+        toast("Token created. Copy it now; it will not be shown again.", "ok");
+      } catch (err) { toast(err.message, "bad"); }
+      finally { b.disabled = false; }
+      return;
+    }
+    if (a === "mcp_copy") {
+      await navigator.clipboard.writeText(d.t);
+      $("#mcp-new")?.remove();
+      return toast("Token copied. Keep it only in your MCP client.", "ok");
+    }
+    if (a === "mcprevoke") {
+      if (!await ask("Revoke this MCP token?", "The AI client using it will immediately lose access to your clipper jobs.", "Revoke", true)) return;
+      b.disabled = true;
+      try {
+        await send(`/api/mcp/tokens/${encodeURIComponent(d.id)}`, {}, "DELETE");
+        toast("MCP token revoked.", "ok");
+        return drawSettings();
+      } catch (err) { toast(err.message, "bad"); }
+      finally { b.disabled = false; }
+      return;
+    }
     if (a === "copytext") { await navigator.clipboard.writeText(d.t); return toast("Copied", "ok"); }
     if (a === "appsave") {
       await send("/api/apps", {platform: d.p, client_id: $("#app_id").value, client_secret: $("#app_secret").value, config_id: $("#app_config")?.value ?? null, open: $("#app_open")?.checked ?? null}, "PUT");
@@ -7786,13 +7904,6 @@ placeActions(); if (mqActs.addEventListener) mqActs.addEventListener("change", p
   Promise.all([loadMyCamps(), loadTpls()]).then(() => { drawShell(); drawCampBar(); if (S.view === "campaigns") drawCampView(); if (creator() && S.ctab === "campaign") drawCreatorForm(); if ($("#add")) drawAdd(S.view === "overview" ? "hero" : "compact"); });
   setInterval(async () => { try { S.status = await api("/api/status"); drawShell(); if (S.view === "overview") drawOverview(); checkNew(); checkRelease(); } catch {} }, 15000);
   setInterval(() => { if (S.view === "schedule" && !document.hidden && !$("#formdlg").open && !$("#schdlg").open) loadSchedule(); }, 30000);   // posts going out, views coming in
-  if (S.view !== "overview" && S.view !== "discover") Promise.all([loadFamous(), loadLive()]).then(drawShell);
-  setInterval(() => { if (!document.hidden && S.view !== "overview" && S.view !== "discover") Promise.all([loadFamous(), loadLive()]).then(drawShell); }, 180000);
-})();
-</script>
-</body>
-</html>
-pen) loadSchedule(); }, 30000);   // posts going out, views coming in
   if (S.view !== "overview" && S.view !== "discover") Promise.all([loadFamous(), loadLive()]).then(drawShell);
   setInterval(() => { if (!document.hidden && S.view !== "overview" && S.view !== "discover") Promise.all([loadFamous(), loadLive()]).then(drawShell); }, 180000);
 })();

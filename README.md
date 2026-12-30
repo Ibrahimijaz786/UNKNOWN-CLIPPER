@@ -74,7 +74,8 @@ The bot reaches the app at `http://app:8765` by default; set `UNKNOWN_CLIPPER_UR
 ## What it does
 
 - **Clips from videos and streams.** Paste a YouTube, Twitch or Kick link, or upload a file. Unknown Clipper transcribes the audio, asks an AI which moments would hold a stranger's attention, cuts them to 9:16, and adds word-by-word captions, a hook, title, description and hashtags.
-- **Layouts and editing.** Choose ready-made styles or a custom style, fill the screen, split two people, use gameplay with facecam, or follow the speaker. Trim clips, mark a part to clip yourself, or use the Studio for cuts, text and music.
+- **Layouts and editing.** Choose ready-made styles or a custom style, fill the screen, split two people, use gameplay with facecam, or follow the speaker. Trim clips, mark a part to clip yourself, cut words or phrases in the Studio with reversible strike-through edits, and export the result without overwriting the raw clip.
+- **Virality and exports.** Persisted AI virality, hook and pacing scores include a short reason and safe defaults for older models. Download cut-aware SRT captions, Resolve/Final Cut FCPXML, or Premiere/Final Cut Pro 7 xmeml XML from a clip card or the Studio.
 - **Live clipping.** Record a stream into a rolling buffer and clip highlights while it runs, using the transcript, loudness and chat activity. You can also pause AI clipping while recording continues.
 - **Languages and captions.** English is the default speech language. Arabic and Hindi speech are supported with additional speech models. Captions can be translated, including Roman Urdu and Roman Hindi (Hinglish); Urdu and Hindi script caption fonts are bundled. Arabic speech currently produces English captions by default.
 - **Workspaces and posting.** Keep channels, clip settings, posting rules and an activity log per creator. Connect your own YouTube, Instagram and TikTok developer apps to post by hand, on a schedule, or automatically as clips are made, with spacing and daily caps.
@@ -98,7 +99,7 @@ The PeakCut column describes the current [upstream PeakCut repository](https://g
 | Vietnamese captions | Not ported in this fork | Upstream code includes Vietnamese caption and font support |
 | Buffered vision review | Optional frame + transcript review with two approvals | Optional buffered quality review is documented |
 | ClamAV / Cloudflare WARP | Opt-in installation with `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS=1`, or run `install-tools.sh` manually | Not listed in the current upstream README |
-| Docker Compose | Minimal app image with optional `bot` and `security` profiles | Upstream documents a Compose deployment with PostgreSQL and Caddy |
+| Docker Compose | Minimal app image with optional `bot`, `security`, and standalone `mcp` profiles | Upstream documents a Compose deployment with PostgreSQL and Caddy |
 
 ## Choose your AI
 
@@ -186,10 +187,12 @@ On an apt-based Linux server, automatic installation is **off by default**. Set 
 sudo bash install-tools.sh
 ```
 
+Admins can install, remove, and switch both tools under **Admin → Server tools**. The panel shows package installation, service activity, registration/connection, and the current version. Turning WARP off immediately disables its YouTube route; turning it on starts and configures it first. ClamAV's panel switch controls its optional upload scan, while the built-in file/video checks remain mandatory.
+
 When explicitly enabled, startup checks for missing tools in the background and can install:
 
 - **ClamAV 1.5.5** (or the distribution's version where 1.5.5 is not offered) for virus-scanning uploads, including a one-time signature download.
-- **Cloudflare WARP**, used automatically when YouTube blocks the server's own address so downloads can continue through WARP.
+- **Cloudflare WARP**, used for YouTube downloads when the admin enables it in **Admin → Server tools**.
 
 It needs root or passwordless sudo, apt and network access once. On Windows and macOS this step is skipped; install ClamAV/WARP yourself if you want them. With the flag unset or `0`, startup does not download these tools.
 
@@ -200,6 +203,18 @@ How scanning works:
 - **Honest limit:** ClamAV reads files the way its engine parses them, so a payload hidden inside a genuinely valid video container can slip past it. Disguised programs and fake videos cannot be assumed safe either. Treat uploads from people you do not trust accordingly; neither ClamAV nor the built-in checks are infallible.
 
 The optional Compose `security` profile runs the official ClamAV sidecar with a persistent signature volume. It is not required for the app, and the app's current upload scanner uses local `clamscan` when available rather than automatically connecting to that sidecar.
+
+## Studio edits, virality and exports
+
+Open a finished clip in the Studio. Click a word to strike it through, or Shift-click another word to cut a phrase; click a timestamp to play from there. **Apply cuts & re-render** creates a separate edited MP4. Undo, Restore all, and removing cuts never overwrite the original render. Caption words remain in their original Roman Urdu/Hindi spelling, and SRT/XML timings are moved to the edited timeline. New renders keep the source inputs needed to redraw captions; an older clip without those inputs must be made again before word removal, rather than silently leaving cut words burned in.
+
+Each clip can also carry integer `virality_score`, `hook_score` and `pacing_score` values from 0 to 100 plus a crisp `reason`. New AI clip descriptions may include these optional fields; older models and older job files receive bounded deterministic defaults instead of failing. **Score again** asks for a fresh breakdown when AI is configured.
+
+The Studio offers SRT, FCPXML and xmeml downloads; clip cards also link to SRT and FCPXML. Exports use the same cuts as the edited video, have safe attachment filenames, and do not expose server paths. The JSON endpoints are `/api/jobs/{jid}/clips/{cid}/words`, `PUT .../edit`, `POST .../virality`, and `GET .../export.srt`, `.../export.fcpxml`, `.../export.xmeml`.
+
+## Optional MCP server
+
+`mcp_server/` is a separate, optional FastMCP/official Python SDK stdio server with `get_status`, `add_clip_job`, `list_jobs`, `get_job`, and `export_clip_srt` REST wrappers. Each signed-in user, including a standard/non-admin user, can create a token under **Settings → MCP access**. Copy the raw token once; the app stores only its SHA-256 hash and shows metadata, never the raw token again. Configure the client with `UNKNOWN_CLIPPER_URL` and `UNKNOWN_CLIPPER_MCP_TOKEN`; the existing Discord bot token remains an alternative for a linked account. MCP access is limited to status and clipper-job operations (create/list/get jobs and SRT export) and never exposes AI provider settings or AI-key management. Revoking a token, changing the password, or disabling the account stops its access. See [mcp_server/README.md](mcp_server/README.md) for client configuration and a Cloudflare Quick Tunnel note. The opt-in Compose profile is `mcp`; it is not part of the default containers.
 
 ## Posting your clips
 
@@ -240,6 +255,8 @@ python -m studio.admin grant you@example.com
 | `studio/` | The server: FastAPI, the clip pipeline, live recording, accounts |
 | `studio/ai.py` | The file that talks to AI services and manages the provider vault |
 | `studio/unknown_clips.py` | Three-pass clip selection, scoring and verification |
+| `studio/editing.py`, `studio/exports.py`, `studio/virality.py` | Non-destructive cuts, realigned SRT/XML exports and virality metadata |
+| `mcp_server/` | Optional standalone FastMCP REST wrapper and opt-in Compose profile |
 | `web/` | Landing, sign-in, app and admin pages (plain HTML, CSS and JavaScript; no build step) |
 | `bot/` | The Discord bot |
 | `Dockerfile`, `docker-compose.yml` | Lean app/bot images and optional Compose profiles |

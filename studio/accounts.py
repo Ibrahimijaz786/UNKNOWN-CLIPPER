@@ -424,13 +424,16 @@ def youtube_upload(acc, path: Path, title: str, description: str, tags: list, pr
 
 
 def youtube_states(acc, ids: list, proxy=None) -> dict:
-    """{video id: (state, why)} for uploaded videos: "processed" once YouTube has finished with it and it can be
-    watched, "uploaded" while YouTube is still processing, or "failed" / "rejected" / "deleted" (why: YouTube's reason)."""
+    """Read upload state directly; ``proxy`` is accepted only for old callers.
+
+    Status polling is routine metadata, never an upload operation, so it does
+    not open or use a WARP tunnel even if an old caller supplies one.
+    """
     out = {}
     for i in range(0, len(ids), 50):
         r = _check(httpx.get("https://www.googleapis.com/youtube/v3/videos",
                              params={"part": "status,processingDetails", "id": ",".join(ids[i:i + 50])},
-                             headers={"Authorization": f"Bearer {_yt_token(acc, proxy=proxy)}"}, timeout=30, proxy=proxy), "Checking the YouTube upload").json()
+                             headers={"Authorization": f"Bearer {_yt_token(acc)}"}, timeout=30), "Checking the YouTube upload").json()
         seen = set()
         for it in r.get("items", []):
             st = it.get("status") or {}
@@ -446,11 +449,12 @@ def youtube_states(acc, ids: list, proxy=None) -> dict:
 
 
 def youtube_views(acc, ids: list, proxy=None) -> dict:
+    """Read views directly; view polling never uses the upload proxy."""
     out = {}
     for i in range(0, len(ids), 50):
         r = _check(httpx.get("https://www.googleapis.com/youtube/v3/videos",
                              params={"part": "statistics", "id": ",".join(ids[i:i + 50])},
-                             headers={"Authorization": f"Bearer {_yt_token(acc, proxy=proxy)}"}, timeout=30, proxy=proxy), "Reading YouTube views").json()
+                             headers={"Authorization": f"Bearer {_yt_token(acc)}"}, timeout=30), "Reading YouTube views").json()
         for it in r.get("items", []):
             out[it["id"]] = int(it["statistics"].get("viewCount", 0))
     return out
@@ -810,25 +814,26 @@ def _ig_token(acc) -> str:
     return acc["token"]
 
 
-def instagram_upload(acc, path: Path, caption: str, job_id: str = ""):
-    """A Reel. On a public site Instagram fetches the clip from a one-hour signed link; on a computer it cannot
-    reach, the file is sent instead (only possible for some app types)."""
+def instagram_upload(acc, path: Path, caption: str, job_id: str = "", proxy=None):
+    """A Reel. A public signed URL is used only on a direct upload; with WARP,
+    send the bytes through the resumable endpoint so the file itself uses that
+    tunnel. Status polling stays direct and is not part of the upload bytes."""
     token = _ig_token(acc)
     auth = {"Authorization": f"Bearer {token}"}
     uid, IG = acc["user_id"], _ig_host(acc)
     reachable = config.PUBLIC_URL.startswith("https://") and not any(h in config.PUBLIC_URL for h in ("localhost", "127.0.0.1", "[::1]", ".local", ".test"))
-    if reachable and job_id:
+    if reachable and job_id and not proxy:
         box = _check(httpx.post(f"{IG}/{uid}/media", data={"media_type": "REELS", "video_url": clip_link(job_id, path.name),
                                                            "caption": caption[:2200], "share_to_feed": "true"},
                                 headers=auth, timeout=60), "Starting the Instagram post").json()
     else:
         box = _check(httpx.post(f"{IG}/{uid}/media", data={"media_type": "REELS", "upload_type": "resumable",
                                                            "caption": caption[:2200], "share_to_feed": "true"},
-                                headers=auth, timeout=60), "Starting the Instagram upload").json()
+                                headers=auth, timeout=60, proxy=proxy), "Starting the Instagram upload").json()
         with path.open("rb") as f:
             _check(httpx.post(f"{IG_UPLOAD}/{box['id']}", content=f.read(),
                               headers={"Authorization": f"OAuth {token}", "offset": "0",
-                                       "file_size": str(path.stat().st_size)}, timeout=900),
+                                       "file_size": str(path.stat().st_size)}, timeout=900, proxy=proxy),
                    "Uploading to Instagram (posting from a computer needs a public https address)")
     for _ in range(90):
         st = _check(httpx.get(f"{IG}/{box['id']}", params={"fields": "status_code,status"}, headers=auth, timeout=30),
@@ -840,8 +845,8 @@ def instagram_upload(acc, path: Path, caption: str, job_id: str = ""):
         time.sleep(6)
     else:
         raise RuntimeError("Instagram took too long to process the video.")
-    pub = _check(httpx.post(f"{IG}/{uid}/media_publish", data={"creation_id": box["id"]}, headers=auth, timeout=60),
-                 "Publishing on Instagram").json()
+    pub = _check(httpx.post(f"{IG}/{uid}/media_publish", data={"creation_id": box["id"]}, headers=auth, timeout=60,
+                            proxy=proxy), "Publishing on Instagram").json()
     link = ""
     try:
         link = httpx.get(f"{IG}/{pub['id']}", params={"fields": "permalink"}, headers=auth, timeout=30).json().get("permalink", "")
@@ -945,8 +950,8 @@ def _tt_token(acc) -> str:
     return acc["access_token"]
 
 
-def _tt_post(acc, path_, body, what):
-    return _tt(httpx.post(f"{TT}{path_}", json=body, timeout=60,
+def _tt_post(acc, path_, body, what, proxy=None):
+    return _tt(httpx.post(f"{TT}{path_}", json=body, timeout=60, proxy=proxy,
                           headers={"Authorization": f"Bearer {_tt_token(acc)}", "Content-Type": "application/json; charset=UTF-8"}),
                what).get("data") or {}
 
@@ -967,7 +972,7 @@ def _tt_chunks(size: int) -> tuple:
     return 10_000_000, size // 10_000_000
 
 
-def tiktok_upload(acc, path: Path, caption: str, privacy: str = "public"):
+def tiktok_upload(acc, path: Path, caption: str, privacy: str = "public", proxy=None):
     info = _tiktok_creator(acc)
     options = info.get("privacy_level_options") or ["SELF_ONLY"]
     level = next((p for p in TT_PRIVACY.get(privacy, ["SELF_ONLY"]) if p in options), "SELF_ONLY" if "SELF_ONLY" in options else options[0])
@@ -979,7 +984,7 @@ def tiktok_upload(acc, path: Path, caption: str, privacy: str = "public"):
             "post_info": {"title": caption[:2200], "privacy_level": lv, "disable_duet": False, "disable_comment": False,
                           "disable_stitch": False, "video_cover_timestamp_ms": 1000},
             "source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count}},
-            "Starting the TikTok post")
+            "Starting the TikTok post", proxy=proxy)
     note = ""
     try:
         box = init(level)
@@ -994,7 +999,7 @@ def tiktok_upload(acc, path: Path, caption: str, privacy: str = "public"):
             first = n * chunk
             last = size - 1 if n == count - 1 else first + chunk - 1
             part = f.read(last - first + 1)
-            r = httpx.put(box["upload_url"], content=part, timeout=900, headers={
+            r = httpx.put(box["upload_url"], content=part, timeout=900, proxy=proxy, headers={
                 "Content-Type": "video/mp4", "Content-Length": str(len(part)), "Content-Range": f"bytes {first}-{last}/{size}"})
             if r.status_code not in (200, 201, 206):
                 raise RuntimeError(f"Uploading to TikTok failed ({r.status_code}): {r.text[:200]}")

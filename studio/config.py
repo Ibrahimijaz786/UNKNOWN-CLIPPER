@@ -186,6 +186,8 @@ def user_dir(uid: str) -> Path:
 HOST = env("UNKNOWN_CLIPPER_HOST", "127.0.0.1")
 PORT = int(env("UNKNOWN_CLIPPER_PORT") or "8765")
 PUBLIC_URL = (env("UNKNOWN_CLIPPER_PUBLIC_URL") or f"http://127.0.0.1:{PORT}").rstrip("/")   # e.g. https://unknown-clipper.com
+# MCP clients use per-user tokens created in Settings → MCP access.  The app
+# stores only token hashes; the client keeps the raw token in its own environment.
 HTTPS = PUBLIC_URL.startswith("https://")
 SESSION_DAYS = int(env("UNKNOWN_CLIPPER_SESSION_DAYS", "30"))
 # Accounts are off by default: Unknown Clipper opens straight into the dashboard, with no sign-in, which is what you want
@@ -304,7 +306,7 @@ OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
 
 # The release people are told about: the What's new pop-up (web/index.html WN_VER is the same string), the bell
 # notice every account gets once, and the "new version" note an open page shows when it is older than this.
-RELEASE = "1.1"
+RELEASE = "1.2"
 RELEASE_NOTICE = env("UNKNOWN_CLIPPER_RELEASE_NOTICE", "1") == "1"
 
 # https served by Unknown Clipper itself, without a web server in front: both files set, and the site answers on https.

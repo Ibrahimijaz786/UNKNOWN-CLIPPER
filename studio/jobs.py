@@ -12,7 +12,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from . import ai, brain, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, templates, transcribe, usage
+from . import ai, brain, clipping, config, creators, ctx, editing, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, templates, transcribe, usage, virality
 
 class _FairQueue:
     """Whose video is next. Each person has their own line and the lines take turns, so someone who adds ten
@@ -169,7 +169,7 @@ def clean_options(options) -> dict:
         out[k] = v
     if out.get("range_end") is not None and out["range_end"] <= out.get("range_start", 0):
         raise ValueError("The end of the chosen part must be after its start.")
-    out["warp"] = True    # downloads always go through WARP first (YouTube links); there is no toggle
+    out["warp"] = True    # use WARP for YouTube links when the admin has enabled it in Server tools
     return out
 
 
@@ -218,8 +218,20 @@ def public(job) -> dict:
     """What the browser may see: no server paths, no owner id."""
     out = {k: v for k, v in job.items() if k not in HIDDEN}
     out["source"] = {k: v for k, v in job["source"].items() if k != "path"}
-    out["clips"] = [{k: v for k, v in c.items() if k not in ("src", "fixed_words", "fixed_for", "heard", "trans_words", "trans_for")}
-                    for c in job["clips"] if c.get("status") != "dropped"]
+    public_clips = []
+    for c in job["clips"]:
+        if c.get("status") == "dropped":
+            continue
+        item = {k: v for k, v in c.items() if k not in ("src", "fixed_words", "fixed_for", "heard", "trans_words", "trans_for", "edit_words", "render_extras", "render_script", "render_cap_lang", "render_hook")}
+        # Older job files get the same safe virality defaults without a migration or an AI call.
+        item.update(virality.with_defaults(item))
+        # New renders carry clip-local words. Older clips are fetched once by
+        # the Studio words endpoint instead of re-reading a transcript on every sync.
+        # Keep None for legacy clips so the browser can distinguish them from a
+        # new clip that deliberately has no captions.
+        item["caption_words"] = editing.caption_words(job, c) if isinstance(c.get("edit_words"), list) else None
+        public_clips.append(item)
+    out["clips"] = public_clips
     ai = job.get("ai") or {}
     out["ai"] = {"tokens": ai.get("tokens", 0), "note": ai.get("note", ""), "used": bool(ai.get("model"))}   # never the model, never raw errors
     if job.get("status") == "queued":
@@ -230,6 +242,13 @@ def public(job) -> dict:
         elif n == 0 and _q.held:
             out["stage"] = "High demand right now: yours is next"
     return out
+
+
+def clip_media(clip):
+    """(video, cover) to show or publish: the edited derivative only when it is ready."""
+    if clip.get("edit_status") == "done" and clip.get("edited_file"):
+        return clip["edited_file"], clip.get("edited_cover") or ""
+    return clip.get("file") or "", clip.get("cover") or ""
 
 
 def save(job):
@@ -294,6 +313,7 @@ def cancel(job) -> dict:
     for c in job["clips"]:
         if c.get("status") in ("queued", "rendering"):
             c.update(status="dropped", error=None)        # not made: gone, not shown as a failed clip
+            write_clip_sidecar(job, c)
     _set(job, status="error", error=CANCELLED, stage="Cancelled", _final=True)
     return job
 
@@ -348,6 +368,7 @@ def _load_file(f: Path, uid: str):
     buffered = job.get("kind") == "live" and any((f.parent / "buffer").glob("*.ts"))
     for c in job.get("clips", []):
         c.setdefault("captions", job["options"]["captions"])
+        c.update(virality.with_defaults(c))
         if c.get("src"):
             c["src"] = _remap(c["src"], f.parent / "clips")
         if c.get("status") in ("rendering", "queued"):
@@ -414,7 +435,10 @@ def running_now() -> int:
     return _q.running
 
 
-def create(source: dict, options: dict, enqueue=True, creator=None, kind="video") -> dict:
+def _create(source: dict, options: dict, enqueue=True, creator=None, kind="video") -> dict:
+    # The public create() wrapper performs the policy gate before calling this
+    # internal constructor.  Every batch item still gets its own persistent
+    # usage row below.
     jid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:10]
     c = creators.get(creator) if creator else None
     asked = creators.campaign(c, (options or {}).get("campaign"))      # a video without a streamer can have one too
@@ -457,13 +481,37 @@ def create(source: dict, options: dict, enqueue=True, creator=None, kind="video"
     with _lock:
         _jobs[jid] = job
         _by_user.setdefault(job["user"], {})[jid] = job
-    save(job)
-    jlog(job, f"created: max {opts['max_clips']} clips"
-              f"{', Max 70+ (only 70+)' if opts.get('all80') else ''}, {opts['min_len']}-{opts['max_len']}s each, "
-              f"{'WARP' if opts.get('warp') else 'direct'} downloads, style {opts['style']}")
-    if enqueue:
-        _q.put(("job", jid, None), user=job["user"])
-    return job
+    try:
+        save(job)
+        clipping.record_source(job)
+        jlog(job, f"created: max {opts['max_clips']} clips"
+                  f"{', Max 70+ (only 70+)' if opts.get('all80') else ''}, {opts['min_len']}-{opts['max_len']}s each, "
+                  f"{'WARP' if opts.get('warp') else 'direct'} downloads, style {opts['style']}")
+        if enqueue:
+            _q.put(("job", jid, None), user=job["user"])
+        return job
+    except Exception:
+        # Do not leave a monthly slot consumed by a job that could not be
+        # saved or queued.  Ordinary user deletion deliberately does not refund.
+        delete(jid, refund=True)
+        raise
+
+
+def create(source: dict, options: dict, enqueue=True, creator=None, kind="video") -> dict:
+    """Create a source job while holding the policy/quota critical section.
+
+    The route-level batch check uses this same re-entrant lock, so a batch is
+    checked and recorded without another request taking its slots in between.
+    Every item is checked again here; there is deliberately no flag that can
+    skip access, duration, or quota enforcement for a delegated caller.
+    """
+    with clipping.creation_lock():
+        # This is the single server-side gate for every new source job,
+        # including bot/MCP delegation and automatic live recording.  A batch
+        # pre-check reserves the whole set; this per-item check still runs and
+        # record_source() below accounts for exactly one item.
+        clipping.check_new_source(ctx.uid(), count=1, durations=[source.get("duration")])
+        return _create(source, options, enqueue=enqueue, creator=creator, kind=kind)
 
 
 def enqueue(job):
@@ -491,7 +539,7 @@ def _live_worker():
             traceback.print_exc()
 
 
-def delete(jid):
+def delete(jid, refund=False):
     with _lock:
         job = _jobs.pop(jid, None)
         if job:
@@ -499,6 +547,12 @@ def delete(jid):
     if job:
         ctx.bump(job["user"])
         shutil.rmtree(job["dir"], ignore_errors=True)
+    # Deleting an ordinary job must not refund a monthly source slot: a
+    # user could otherwise delete and re-add videos to bypass the quota.
+    # Upload rollback explicitly asks for a refund, even if the in-memory job
+    # was already removed by an earlier partial failure.
+    if refund:
+        clipping.remove_source(jid)
     return bool(job)
 
 
@@ -510,6 +564,26 @@ def _tags(v) -> list:
         if t and t.lower() not in (x.lower() for x in out):
             out.append(t)
     return out[:30]
+
+
+CLIP_SIDECAR_FIELDS = (
+    "title", "description", "hashtags", "hook", "start", "end", "score", "status", "stage", "error", "version",
+    "virality_score", "hook_score", "pacing_score", "reason", "virality_reason", "virality_source",
+    "edit_cuts", "edit_segments", "edited_file", "edited_cover", "edit_status", "edit_error", "edit_version",
+)
+EDIT_FIELDS = (
+    "edit_words", "edit_cuts", "edit_segments", "edited_file", "edited_cover", "edit_status", "edit_error",
+    "edit_version", "render_extras", "render_script", "render_cap_lang", "render_hook",
+)
+
+
+def write_clip_sidecar(job, clip):
+    """Keep the small metadata file beside a clip in sync with its job state."""
+    side = Path(job["dir"]) / "clips" / f"{clip['id']}.json"
+    if not side.parent.is_dir():
+        return
+    payload = {k: clip[k] for k in CLIP_SIDECAR_FIELDS if k in clip}
+    side.write_text(json.dumps(payload, indent=1), encoding="utf-8")
 
 
 def update_text(jid, cid, changes: dict):
@@ -540,9 +614,7 @@ def update_text(jid, cid, changes: dict):
         else:
             clip.pop("draft", None)
     save(job)
-    f = Path(job["dir"]) / "clips" / f"{cid}.json"
-    if f.parent.is_dir():
-        f.write_text(json.dumps({k: clip.get(k) for k in ("title", "description", "hashtags", "hook", "start", "end", "score")}, indent=1), encoding="utf-8")
+    write_clip_sidecar(job, clip)
     return clip
 
 
@@ -553,7 +625,7 @@ def copy_clip(jid, cid, changes: dict):
     n = 2
     while any(c["id"] == f"{cid}-{n}" for c in job["clips"]):
         n += 1
-    new = {k: v for k, v in clip.items() if k not in ("posts", "file", "cover", "made_at")}
+    new = {k: v for k, v in clip.items() if k not in ("posts", "file", "cover", "made_at") + EDIT_FIELDS}
     new.update(id=f"{cid}-{n}", status="queued", error=None, asked=True)   # its version carries on: no second listen, no auto-post
     job["clips"].insert(job["clips"].index(clip) + 1, new)
     save(job)
@@ -599,6 +671,10 @@ def request_render(jid, cid, changes: dict):
     job = _jobs[jid]
     clip = next(c for c in job["clips"] if c["id"] == cid)
     new = dict(clip)
+    # A new raw render has a new timeline. Do not let an older edited
+    # derivative or its cuts leak into this version.
+    for key in EDIT_FIELDS:
+        new.pop(key, None)
     if "captions" in changes:
         new.update(clean_options({"captions": changes["captions"]}))
     for k in ("start", "end"):
@@ -634,10 +710,43 @@ def request_render(jid, cid, changes: dict):
     if new.get("layout") not in render.LAYOUTS:
         new["layout"] = DEFAULTS["layout"]
     new.pop("draft", None)
+    editing.remove_derivative(job, clip)
+    for key in EDIT_FIELDS:
+        clip.pop(key, None)
     clip.update(new, status="queued")
     clip.pop("draft", None)
     save(job)
+    write_clip_sidecar(job, clip)
     _q.put(("clip", jid, cid))
+
+
+def request_edit(jid, cid, changes: dict):
+    """Save reversible cuts and queue only the separate edited derivative."""
+    job = _jobs[jid]
+    clip = next(c for c in job["clips"] if c["id"] == cid)
+    if clip.get("status") != "done" or not clip.get("file"):
+        raise ValueError("This clip is not ready to edit yet.")
+    if job.get("status") in ("queued", "running") or clip.get("edit_status") in ("queued", "rendering"):
+        raise ValueError("This clip is still being made. Try again when it has finished.")
+    raw_cuts = changes.get("cuts", [])
+    if raw_cuts is None:
+        raise ValueError("Cuts must be a list of start and end times.")
+    duration = editing.duration_of(clip)
+    cuts = editing.clean_cuts(raw_cuts, duration)
+    if cuts and not editing.kept_segments(duration, cuts):
+        raise ValueError("Keep at least one moment in the clip.")
+    if not cuts:
+        editing.clear_edit(clip, job)
+        save(job)
+        write_clip_sidecar(job, clip)
+        return clip
+    clip["edit_cuts"] = cuts
+    clip["edit_status"] = "queued"
+    clip["edit_error"] = None
+    save(job)
+    write_clip_sidecar(job, clip)
+    _q.put(("edit", jid, cid))       # single-clip quick lane, like an ordinary re-render
+    return clip
 
 
 def clean_hashtags(v) -> list:
@@ -838,8 +947,14 @@ def _wait_render_room():
 def render_one(job, clip, words):
     _wait_render_room()
     d = Path(job["dir"])
+    score_words = [w for w in words if isinstance(w, dict) and clip["start"] - 1 <= _f(w.get("s")) <= clip["end"] + 1]
+    try:
+        virality.ensure(job, clip, score_words)
+    except Exception:  # noqa: BLE001 - virality metadata must never stop a render
+        clip.update(virality.with_defaults(clip, score_words))
     clip["status"] = "rendering"
     _clip_stage(job, clip, "Reading the clip…")
+    write_clip_sidecar(job, clip)
     try:
         if not clip.get("src") and not job.get("source_path"):
             _piece_again(job, clip)
@@ -937,6 +1052,11 @@ def render_one(job, clip, words):
         script = tl if tl == "ur" and raw and clip.get("trans_for") == span + [tl] else ""
         local.update(script=script, cap_lang=tl)
         near = [dict(w, s=w["s"] - off, e=w["e"] - off) for w in (raw if script or not raw else roman.words(raw))]
+        # Save the exact words/times used for this render in original-clip
+        # coordinates. Studio edits and exports can then work without repeating
+        # caption AI or changing Roman Urdu/Hindi spelling.
+        clip["edit_words"] = [dict(w, s=round(w["s"] - local_start, 3), e=round(w["e"] - local_start, 3))
+                              for w in near if w.get("w") and local_start - 1 <= w["s"] < local_end + 1]
         who = creators.get(job["creator"]) if job.get("creator") else None
         if who or job.get("campaign"):   # its campaign's hashtags first, the campaign's logo and small text on the video
             clip["hashtags"] = creators.with_tags(who, clip.get("hashtags"), job.get("campaign"))
@@ -948,11 +1068,17 @@ def render_one(job, clip, words):
         need, got_h = int((job.get("options") or {}).get("quality") or 1080), int(job.get("height") or 0)
         clip["soft"] = bool(got_h and need > 1080 and got_h < need / 2)     # e.g. a 720p video with a zoomed-in cam
         _clip_stage(job, clip, "Rendering the clip…")
+        # Keep the non-public render inputs for a later text edit. They let the
+        # editor re-draw captions at new cut boundaries instead of merely
+        # trimming an already burned-in caption across one.
+        clip["render_extras"] = extras or {}
+        clip["render_script"] = script
+        clip["render_cap_lang"] = tl
+        clip["render_hook"] = local.get("hook", "")
         out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"], extras=extras)
         clip.update(out, status="done", stage=None, version=clip.get("version", 0) + 1, error=None)
         jlog(job, f"clip {clip['id']} rendered (score {clip.get('score')}, {round(clip['end'] - clip['start'])}s): {(clip.get('hook') or clip.get('title') or '')[:45]!r}")
-        post = {k: clip[k] for k in ("title", "description", "hashtags", "hook", "start", "end", "score")}
-        (d / "clips" / f"{clip['id']}.json").write_text(json.dumps(post, indent=1), encoding="utf-8")
+        write_clip_sidecar(job, clip)
         if clip["version"] == 1:
             clip.setdefault("made_at", time.time())
             creators.log(job["creator"], f"Clip ready (score {clip['score']}): {clip['title'] or clip['hook']}")
@@ -966,6 +1092,7 @@ def render_one(job, clip, words):
         clip.update(status="error", stage=None, error=safe.friendly(e, 400))
         jlog(job, f"clip {clip['id']} FAILED ({safe.friendly(e, 150)})")
         creators.log(job["creator"], f"Clip failed: {safe.friendly(e, 200)}")
+        write_clip_sidecar(job, clip)
     save(job)
 
 
@@ -990,6 +1117,7 @@ def _wait_for_clips(job, futures, began, workers):
                 given_up += 1
                 clip.update(status="error", error=late)
                 creators.log(job["creator"], f"Clip stopped after {CLIP_MINUTES:g} minutes: {clip.get('title') or clip.get('hook') or clip['id']}")
+                write_clip_sidecar(job, clip)
                 save(job)
                 continue
             still.append((f, clip))
@@ -1367,6 +1495,7 @@ def _run_job(job):
     video = None
     if src["type"] == "url":
         meta = media.info(src["url"], warp=bool(o.get("warp")))
+        clipping.check_source_duration(job["user"], meta.get("duration"))
         if meta["kind"] != "video":
             raise RuntimeError("That link is a channel or playlist, not a single video. Paste the link of one video.")
         if ((o["range_end"] or meta["duration"]) - (o["range_start"] or 0)) > config.MAX_VIDEO_HOURS * 3600:
@@ -1418,6 +1547,7 @@ def _run_job(job):
     else:
         pieces, audio_file = False, Path(src["path"])
         info = media.probe(audio_file)
+        clipping.check_source_duration(job["user"], info.get("duration"))
         if info["duration"] > config.MAX_VIDEO_HOURS * 3600:
             raise RuntimeError(f"That video is longer than {config.MAX_VIDEO_HOURS:g} hours, which is the limit.")
         _set(job, source_path=str(audio_file), width=info["width"], height=info["height"], duration=info["duration"])
@@ -1887,13 +2017,21 @@ def _worker(quick_only=False):
             continue
         job = _jobs.get(a)
         if not job:
-            if kind == "job":
-                _q.done(a)
+            _q.done(a)
             continue
         token = ctx._uid.set(job["user"])  # everything this job does runs as its owner
         try:
             if kind == "job":
                 _run_job(job)
+            elif kind == "edit":
+                clip = next(c for c in job["clips"] if c["id"] == cid)
+                try:
+                    editing.render_edit(job, clip)
+                except Exception as e:  # noqa: BLE001 - keep the raw clip usable
+                    clip.update(edit_status="error", edit_error=safe.friendly(e, 300))
+                    jlog(job, f"clip {clip['id']} EDIT FAILED ({safe.friendly(e, 150)})")
+                    save(job)
+                    write_clip_sidecar(job, clip)
             else:
                 clip = next(c for c in job["clips"] if c["id"] == cid)
                 try:
@@ -1915,13 +2053,31 @@ def _worker(quick_only=False):
             for c in job["clips"]:
                 if c.get("status") in ("queued", "rendering"):
                     c.update(status="dropped", error=None)        # not made: gone, not shown as a failed clip
+                    write_clip_sidecar(job, c)
             _set(job, status="error", error=CANCELLED, stage="Cancelled", _final=True)
+        except clipping.Refused as e:
+            # Policy refusals are final for this attempt, not transient
+            # download/AI failures: never burn the five retry slots repeating
+            # an action the server has forbidden.
+            if kind == "job":
+                for c in job["clips"]:
+                    if c.get("status") in ("queued", "rendering"):
+                        c.update(status="error", error=str(e))
+                        write_clip_sidecar(job, c)
+                _set(job, status="error", error=str(e), stage="Stopped", _final=True)
+            else:
+                clip = next((c for c in job["clips"] if c["id"] == cid), None)
+                if clip:
+                    clip.update(status="error", error=str(e))
+                    save(job)
+                    write_clip_sidecar(job, clip)
         except Exception as e:  # noqa: BLE001
             (Path(job["dir"]) / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
             if kind == "job":
                 for c in job["clips"]:
                     if c.get("status") in ("queued", "rendering"):
                         c.update(status="error", error="The video stopped before this clip was made.")
+                        write_clip_sidecar(job, c)
                 max_retries = 5
                 retries = int(job.get("retries", 0)) + 1
                 if retries <= max_retries:
@@ -1953,8 +2109,9 @@ def _worker(quick_only=False):
                     creators.log(job["creator"], f"Video failed after {max_retries} tries: {safe.friendly(e)[:200]}")
         finally:
             ctx._uid.reset(token)
-            if kind == "job":
-                _q.done(a)
+            # Every dequeued item owns one running slot, including quick
+            # single-clip re-renders and Studio edits.
+            _q.done(a)
 
 
 def _pick_up_after_restart():
@@ -1965,6 +2122,11 @@ def _pick_up_after_restart():
     for j in all_jobs():
         for cid in j.pop("remake", []):
             _q.put(("clip", j["id"], cid))
+        for clip in j.get("clips") or []:
+            if clip.get("edit_status") in ("queued", "rendering"):
+                clip["edit_status"] = "queued"
+                write_clip_sidecar(j, clip)
+                _q.put(("edit", j["id"], clip["id"]))
         if j.get("status") == "done":
             save(j)
 

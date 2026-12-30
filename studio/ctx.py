@@ -9,6 +9,7 @@ import contextlib
 import contextvars
 
 _uid = contextvars.ContextVar("unknown_clipper_uid", default=None)
+_server_scope = contextvars.ContextVar("unknown_clipper_server_scope", default=False)
 
 
 class NoUser(RuntimeError):
@@ -31,6 +32,21 @@ def set_uid(u):
     _uid.set(u)
 
 
+def in_server_scope() -> bool:
+    """Whether code explicitly chose the legacy server/local vault (not an account)."""
+    return _server_scope.get()
+
+
+@contextlib.contextmanager
+def as_server():
+    """Opt into server-level work that must use the legacy vault while accounts are enabled."""
+    token = _server_scope.set(True)
+    try:
+        yield
+    finally:
+        _server_scope.reset(token)
+
+
 @contextlib.contextmanager
 def as_user(u):
     token = _uid.set(u)
@@ -41,14 +57,17 @@ def as_user(u):
 
 
 def bind(fn):
-    """Wrap fn so it runs as the current user, even on another thread (threads do not inherit this)."""
+    """Wrap fn so it runs with the current user/scope, even on another thread."""
     u = _uid.get()
+    server = _server_scope.get()
 
     def run(*a, **k):
         token = _uid.set(u)
+        server_token = _server_scope.set(server)
         try:
             return fn(*a, **k)
         finally:
+            _server_scope.reset(server_token)
             _uid.reset(token)
 
     return run

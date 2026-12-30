@@ -15,7 +15,8 @@ class Busy(Exception):
 
 
 def _busy(job) -> bool:
-    return job["status"] in ("queued", "running", "live") or job["id"] in live.SESSIONS
+    return (job["status"] in ("queued", "running", "live") or job["id"] in live.SESSIONS
+            or any(c.get("edit_status") in ("queued", "rendering") for c in job.get("clips") or []))
 
 
 # ---------------------------------------------------------------- clips and videos
@@ -27,12 +28,12 @@ def delete_clip(jid: str, cid: str) -> bool:
     clip = next((c for c in job["clips"] if c["id"] == cid), None)
     if not clip:
         return False
-    if clip.get("status") in ("queued", "rendering"):
+    if clip.get("status") in ("queued", "rendering") or clip.get("edit_status") in ("queued", "rendering"):
         raise Busy("This clip is still being made. Wait for it to finish first.")
     job["clips"] = [c for c in job["clips"] if c["id"] != cid]
     jobs.save(job)
     d = Path(job["dir"])
-    for name in (clip.get("file"), clip.get("cover")):
+    for name in (clip.get("file"), clip.get("cover"), clip.get("edited_file"), clip.get("edited_cover")):
         if name:
             (d / "clips" / Path(str(name)).name).unlink(missing_ok=True)
     for stem in {cid, Path(str(clip.get("file") or cid)).stem}:     # the captions and the notes kept beside the clip
@@ -115,9 +116,12 @@ def zip_clips(clip_ids: list, limit_gb: float = 4.0) -> Path:
     for jid, cid in dict.fromkeys(clip_ids):
         job = jobs.get(jid)
         clip = next((c for c in (job or {}).get("clips", []) if c["id"] == cid and c.get("status") == "done"), None)
-        if not clip or not clip.get("file"):
+        if not clip:
             continue
-        f = Path(job["dir"]) / "clips" / Path(str(clip["file"])).name
+        media_name, _cover = jobs.clip_media(clip)
+        if not media_name:
+            continue
+        f = Path(job["dir"]) / "clips" / Path(str(media_name)).name
         if not f.is_file():
             continue
         total += f.stat().st_size

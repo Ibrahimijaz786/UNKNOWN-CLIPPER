@@ -143,7 +143,8 @@ def _warp_routes(proxy):
 
 
 def _warp_usable():
-    return shutil.which("warp-cli") is not None
+    from . import server_tools
+    return server_tools.warp_enabled() and shutil.which("warp-cli") is not None
 
 
 def _yt_routes(work, routes):
@@ -178,28 +179,21 @@ def _yt_routes(work, routes):
 
 
 def _yt(url, work, proxy=None):
-    """work(extra yt-dlp options) for a link. For YouTube, every route is tried in turn until one is not refused.
-    With proxy set (a Cloudflare WARP session is running), the WARP routes go first and the pause below
-    does not block them: the pause is about this server's own address, which WARP traffic doesn't use.
-    Without proxy, a refused/paused direct address is rescued through WARP automatically when it is
-    installed: the user should not have to know we were blocked."""
+    """Run one yt-dlp operation, optionally through an explicit WARP proxy.
+
+    Routine metadata, preview, status and view requests deliberately call this
+    without a proxy.  WARP is never started as a hidden fallback here: the
+    source-download and platform-upload callers open ``warp_session`` themselves,
+    which makes both the scope and the disconnect lifecycle explicit.
+    """
     _load_yt_bypass_config()
     if not is_youtube(url):
         return work({})
     if proxy:
         return _yt_routes(work, _warp_routes(proxy) + _routes())
     if youtube_paused():
-        if _warp_usable():
-            with warp_session() as wp:
-                return _yt_routes(work, _warp_routes(wp))
         raise YouTubeBlocked(YT_BLOCKED)
-    try:
-        return _yt_routes(work, _routes())
-    except YouTubeBlocked:
-        if _warp_usable():
-            with warp_session() as wp:
-                return _yt_routes(work, _warp_routes(wp))
-        raise
+    return _yt_routes(work, _routes())
 
 
 _PROXY_DOWN = re.compile(r"Unable to connect to proxy|ProxyError|Tunnel connection failed|Connection refused", re.I)
@@ -313,15 +307,15 @@ def _biggest(job_dir: Path, stem: str) -> Path:
 
 
 def info(url: str, warp=False) -> dict:
-    """Title, channel and length, without downloading anything."""
+    """Title, channel and length, without downloading anything.
+
+    ``warp`` remains in the signature for older job records, but metadata is a
+    routine view check and therefore always uses the direct route.
+    """
     def work(x):
         with _ydl(x) as ydl:
             return ydl.extract_info(url, download=False)
-    if warp and is_youtube(url):
-        with warp_session() as proxy:
-            i = _yt(url, work, proxy=proxy)
-    else:
-        i = _yt(url, work)
+    i = _yt(url, work)
     return {"title": i.get("title") or "", "uploader": i.get("uploader") or i.get("channel") or "",
             "duration": float(i.get("duration") or 0), "is_live": bool(i.get("is_live")),
             "thumbnail": i.get("thumbnail") or "", "kind": i.get("_type") or "video"}
@@ -373,11 +367,9 @@ def expand_source(url: str, limit=5, warp=False) -> list:
         with _ydl(opts) as ydl:
             return ydl.extract_info(target, download=False)
 
-    if warp and is_youtube(target):
-        with warp_session() as proxy:
-            i = _yt(target, work, proxy=proxy)
-    else:
-        i = _yt(target, work)
+    # Listing a playlist/channel is metadata, not a source download.  Keep it
+    # direct even when the job's download option has WARP enabled.
+    i = _yt(target, work)
     out = []
     for e in (i.get("entries") or []):
         if not e or e.get("live_status") in ("is_live", "is_upcoming"):
@@ -604,7 +596,7 @@ def download_audio(url: str, job_dir: Path, on_progress=None, warp=False) -> Pat
 
 
 # ---------------------------------------------------------------- Cloudflare WARP downloads
-# With the WARP option on, a YouTube download goes through Cloudflare WARP in proxy mode (a local
+# With the WARP option on and enabled by an admin, a YouTube download goes through Cloudflare WARP in proxy mode (a local
 # SOCKS5 door, by default 127.0.0.1:40000): only that download uses it -- nothing else on the server
 # is routed through the tunnel -- and WARP disconnects as soon as the download ends. Concurrent
 # downloads share one connection (refcounted): it disconnects when the last one finishes.
@@ -612,6 +604,7 @@ _WARP_LOCK = threading.Lock()
 _WARP_COUNT = 0
 _WARP_PROXY = None
 _WARP_OWNED = False
+_WARP_GENERATION = 0       # invalidates leases from a tunnel that died underneath them
 
 
 def _warp_cli(*args, timeout=60):
@@ -671,14 +664,19 @@ def _warp_connect():
     # Touching registration or mode on a healthy tunnel is what knocks it off ("Settings Changed"), and
     # disconnecting first to "take over" did the same. Only a tunnel that is down — or up in some other
     # mode, so its door does not answer — is set to proxy mode and connected.
+    _WARP_OWNED = False
     status = _warp_status()
     if _warp_connected(status):
         _, settings = _warp_cli("settings", timeout=20)
         proxy = f"socks5://127.0.0.1:{_warp_port(status + settings)}"
         if _warp_alive(proxy):
-            return proxy
+            return proxy       # externally owned: never disconnect the admin's tunnel at session end
     _warp_cli("mode", "proxy", timeout=30)
-    _warp_cli("connect", timeout=60)
+    rc, _ = _warp_cli("connect", timeout=60)
+    if rc == 0:
+        # From this point the session owns the connection, including the
+        # timeout/error path below; otherwise a failed attempt could be left up.
+        _WARP_OWNED = True
     deadline = time.time() + 30
     while time.time() < deadline:
         status = _warp_status()
@@ -686,9 +684,9 @@ def _warp_connect():
             _, settings = _warp_cli("settings", timeout=20)
             proxy = f"socks5://127.0.0.1:{_warp_port(status + settings)}"
             if _warp_alive(proxy):
-                _WARP_OWNED = True
                 return proxy
         time.sleep(1)
+    _warp_disconnect()
     raise RuntimeError("Cloudflare WARP didn't connect, so the download was not started through WARP.")
 
 
@@ -701,33 +699,44 @@ def _warp_disconnect():
 
 @contextlib.contextmanager
 def warp_session():
-    """One shared WARP (proxy-mode) connection for concurrent downloads; disconnects at the last exit.
-    Downloads always go through WARP when it can connect; if it can't, the caller gets None and
-    downloads direct (inside _yt, a blocked direct address is still rescued through WARP)."""
-    global _WARP_COUNT, _WARP_PROXY
-    proxy, joined = None, False
+    """Share one explicit WARP proxy session between concurrent operations.
+
+    The last lease disconnects only a tunnel this module connected.  A tunnel
+    that was already connected by an administrator is left alone.  Generation
+    tracking prevents an old lease from disconnecting a replacement tunnel if
+    the original one died while downloads were still running.
+    """
+    global _WARP_COUNT, _WARP_PROXY, _WARP_GENERATION
+    if not _warp_usable():
+        yield None
+        return
+    proxy, joined, generation = None, False, _WARP_GENERATION
     with _WARP_LOCK:
         if _WARP_COUNT and _WARP_PROXY and not _warp_alive(_WARP_PROXY):
-            _WARP_COUNT, _WARP_PROXY = 0, None       # the tunnel died under a live session: reconnect below
+            # Old leases belong to the dead generation and must not touch the
+            # replacement connection when their finally blocks run.
+            _WARP_GENERATION += 1
+            _WARP_COUNT, _WARP_PROXY = 0, None
             _warp_disconnect()
         if _WARP_COUNT == 0:
             try:
                 _WARP_PROXY = _warp_connect()
-            except Exception as e:  # noqa: BLE001 - a failed tunnel must not fail the download: direct is tried instead
+            except Exception as e:  # noqa: BLE001 - direct operation remains available
                 _WARP_PROXY = None
-                print(f"WARP unavailable ({e}); downloading without it.", flush=True)
+                print(f"WARP unavailable ({e}); continuing without it.", flush=True)
         if _WARP_PROXY:
             _WARP_COUNT += 1
-            joined, proxy = True, _WARP_PROXY
+            joined, proxy, generation = True, _WARP_PROXY, _WARP_GENERATION
     try:
         yield proxy
     finally:
         if joined:
             with _WARP_LOCK:
-                _WARP_COUNT -= 1
-                if _WARP_COUNT <= 0:
-                    _WARP_COUNT, _WARP_PROXY = 0, None
-                    _warp_disconnect()
+                if generation == _WARP_GENERATION:
+                    _WARP_COUNT = max(0, _WARP_COUNT - 1)
+                    if _WARP_COUNT == 0:
+                        _WARP_COUNT, _WARP_PROXY = 0, None
+                        _warp_disconnect()
 
 
 def download(url: str, job_dir: Path, height=720, warp=False, on_progress=None) -> Path:

@@ -68,6 +68,13 @@ main{background:var(--bg);margin:8px 8px 8px 0;border-radius:var(--r-lg);height:
 input[type=text],input[type=search],input[type=number],textarea{height:38px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line-2);background:#fff;width:100%;transition:border-color .15s ease}
 input:hover,textarea:hover{border-color:#CFC4BC}
 input:focus,textarea:focus{outline:0;border-color:var(--brand)}
+.access-select{width:174px;max-width:100%;height:36px;padding:0 32px 0 10px;border:1px solid var(--line-2);border-radius:9px;background:#fff;color:var(--text);font-size:13px;font-weight:600;cursor:pointer}
+.access-select:hover{border-color:#CFC4BC}
+.access-select:focus{outline:0;border-color:var(--brand)}
+.access-select.admin{background:var(--brand-soft);border-color:var(--brand-line);color:var(--brand-deep)}
+.access-select.whitelist{background:var(--good-soft);border-color:#B9E4CE;color:var(--good)}
+.access-select:disabled{opacity:.6;cursor:wait}
+.unlimited{color:var(--good);font-weight:600}
 label.f{display:flex;flex-direction:column;gap:7px;font-size:12px;color:var(--dim);font-weight:600}
 
 .card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:22px;margin-bottom:16px}
@@ -189,6 +196,16 @@ dialog::backdrop{background:rgba(14,12,11,.42)}
   .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tiles{gap:10px}.tile{padding:14px}.tile b{font-size:22px}
 }
+@media (max-width:640px){
+  .access-scroll{overflow:visible}
+  .access-table,.access-table tbody,.access-table tr,.access-table td{display:block;width:100%}
+  .access-table thead{display:none}
+  .access-table tr{padding:12px 0;border-top:1px solid var(--line)}
+  .access-table td{border:0;padding:5px 0}
+  .access-table td[data-label]::before{content:attr(data-label);display:block;margin-bottom:5px;color:var(--faint);font-size:11px;font-weight:500}
+  .access-table td.num{text-align:left}
+  .access-select{width:100%;max-width:100%}
+}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .fbitem{padding:16px 18px}
 .fbtop{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
@@ -242,7 +259,7 @@ const kfmt = v => v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e3 ? (v / 1e3).t
 const when = t => t ? new Date(t * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"}) : "Never";
 const day = t => t ? new Date(t * 1000).toLocaleDateString([], {day:"numeric", month:"short", year:"numeric"}) : "Never";
 const ago = t => { if (!t) return "Never"; const s = Date.now() / 1000 - t; return s < 300 ? "Now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : s < 30 * 86400 ? Math.floor(s / 86400) + " d ago" : day(t); };
-const ACTION = {disable:"Disabled an account", enable:"Enabled an account", delete:"Deleted an account", "role:admin":"Made an admin", "role:user":"Removed admin", feedback:"Removed feedback"};
+const ACTION = {disable:"Disabled an account", enable:"Enabled an account", delete:"Deleted an account", "role:admin":"Made an admin", "role:user":"Removed admin", feedback:"Removed feedback", clipping_policy:"Changed clipping policy", clipping_whitelist:"Changed the clipping whitelist", clipping_access:"Changed account access"};
 
 async function api(path, opt) {
   const r = await fetch(path, opt);
@@ -256,12 +273,14 @@ function toast(msg, kind = "") {
   $("#toasts").append(t); setTimeout(() => t.remove(), kind === "bad" ? 7000 : 3200);
 }
 
-const S = {tab:"overview", data:null, reports:null, me:null, q:"", filter:"all", sort:"created_at", fb:null, fbStatus:"open", fbFresh:new Set()};
+const S = {tab:"overview", data:null, reports:null, me:null, q:"", filter:"all", sort:"created_at", fb:null, fbStatus:"open", fbFresh:new Set(), tools:null, toolsLoading:false, toolsError:"", toolBusy:false, policy:null, policyLoading:false, policyError:"", policyBusy:false};
 const TABS = {overview:["Overview", "home", "Sign-ups, videos and AI use across this Unknown Clipper server."],
               users:["Users", "users", "Every account. Open one to see how much it uses the AI."],
               feedback:["Feedback", "chat", "Bug reports, feature ideas and other messages from users."],
               reports:["Reports", "video", "Every clip that failed to render, why it failed, and what to try next."],
-              activity:["Activity", "clock", "Everything admins have done, newest first."]};
+              activity:["Activity", "clock", "Everything admins have done, newest first."],
+              policy:["Clipping policy", "shield", "Control who can create clips and their monthly source-video allowance."],
+              tools:["Server tools", "bolt", "Install and switch Cloudflare WARP and ClamAV."]};
 const pathFor = t => "/admin" + (t === "overview" ? "" : "/" + t);
 const fromPath = () => { const k = location.pathname.replace(/\/$/, "").split("/")[2]; return TABS[k] ? k : "overview"; };
 
@@ -439,6 +458,70 @@ async function loadReports() {
   try { S.reports = await api("/api/admin/clip-reports"); } catch (e) { return toast(e.message, "bad"); }
   draw();
 }
+async function loadTools() {
+  S.toolsLoading = true;
+  try { S.tools = await api("/api/admin/tools"); S.toolsError = ""; }
+  catch (e) { S.toolsError = e.message; }
+  finally { S.toolsLoading = false; if (S.tab === "tools") draw(); }
+}
+async function loadPolicy() {
+  S.policyLoading = true;
+  try { S.policy = await api("/api/admin/clipping"); S.policyError = ""; }
+  catch (e) { S.policyError = e.message; }
+  finally { S.policyLoading = false; if (S.tab === "policy") draw(); }
+}
+function drawPolicy() {
+  if (!S.policy) {
+    if (!S.policyLoading && !S.policyError) loadPolicy();
+    return S.policyError ? `<div class="empty"><b>Couldn't load clipping policy</b>${esc(S.policyError)}</div>` : `<div class="empty"><b>Loading clipping policy…</b></div>`;
+  }
+  const p = S.policy, busy = S.policyBusy;
+  const check = (key, title, help) => `<label style="display:flex;gap:10px;align-items:flex-start;padding:12px 0;cursor:pointer"><input type="checkbox" data-policy="${key}" ${p[key] ? "checked" : ""} ${busy ? "disabled" : ""} style="width:18px;height:18px;margin-top:2px"><span><b>${esc(title)}</b><span class="help" style="display:block">${esc(help)}</span></span></label>`;
+  const rows = (p.users || []).map(u => {
+    const access = u.role === "admin" ? "admin" : u.whitelisted ? "whitelist" : "non_whitelist";
+    const usage = u.role === "admin"
+      ? `<span class="unlimited">Unlimited</span><div class="em">${num(u.monthly_used)} used this month</div>`
+      : `${num(u.monthly_used)} / ${p.monthly_limit ? num(p.monthly_limit) : "Unlimited"}`;
+    const options = [["admin", "Admin"], ["whitelist", "Whitelisted"], ["non_whitelist", "Not whitelisted"]]
+      .map(([value, label]) => `<option value="${value}" ${access === value ? "selected" : ""}>${label}</option>`).join("");
+    return `<tr><td><b>${esc(u.name || u.email.split("@")[0])}</b><div class="em">${esc(u.email)}</div></td>
+      <td data-label="Access"><select class="access-select ${access}" data-act="policy-access" data-id="${esc(u.id)}" aria-label="Access for ${esc(u.email)}" ${busy ? "disabled" : ""}>${options}</select>${u.disabled ? `<div class="em">Disabled account</div>` : ""}</td>
+      <td class="num" data-label="This month">${usage}</td></tr>`;
+  }).join("");
+  return `<div class="card"><div class="card-head"><div><h2>Creation and limits</h2><p class="sub">These settings are stored on the server. They apply to every link, upload, batch, bot/MCP and live-recording path.</p></div>${busy ? `<span class="pill warn">Saving…</span>` : ""}</div>
+    ${check("creation_enabled", "Allow non-admin clipping", "When off, only admins can create source videos or clips. Admins always retain access.")}
+    ${check("whitelist_enabled", "Require the per-user whitelist", "When on, non-admin accounts must also be individually whitelisted below.")}
+    <div class="split" style="margin-top:12px"><label class="f">Monthly source videos / jobs per non-admin<input id="policy-monthly" type="number" min="0" step="1" value="${esc(p.monthly_limit)}" ${busy ? "disabled" : ""}><span class="help">Every item in a batch counts. Retries and re-renders reuse the existing source slot. Zero means unlimited.</span></label>
+    <label class="f">Maximum source duration (minutes)<input id="policy-duration" type="number" min="0" step="1" value="${esc(Math.round((p.max_duration_seconds || 0) / 60))}" ${busy ? "disabled" : ""}><span class="help">Applied after probing as well as when metadata is available. Zero means unlimited; the built-in server safety cap still applies.</span></label></div>
+    <div class="row" style="margin-top:16px"><button class="btn primary" data-act="policy-save" ${busy ? "disabled" : ""}>Save policy</button><span class="help">Changes take effect on the next creation attempt.</span></div></div>
+    <div class="card"><div class="card-head"><div><h2>Account access</h2><p class="sub">Choose Admin, Whitelisted, or Not whitelisted for each account. Whitelist is enforced only when the switch above is on. Admins bypass the non-admin monthly and source-duration limits; built-in server safety caps still apply. Monthly usage is for the current calendar month.</p></div></div>
+    <div class="scroll access-scroll"><table class="access-table"><thead><tr><th>Account</th><th>Access</th><th class="num">This month</th></tr></thead><tbody>${rows || `<tr><td colspan="3"><div class="empty">No accounts yet.</div></td></tr>`}</tbody></table></div></div>`;
+}
+function toolCard(t) {
+  const busy = S.toolBusy || t.busy, installed = !!t.installed, enabled = !!t.enabled;
+  const statusClass = installed && t.active ? "ok" : installed ? "warn" : "";
+  const statusText = !installed ? "Not installed" : !enabled ? "Off" : t.active ? "On" : "On · not connected";
+  const version = t.version ? ` · ${esc(t.version)}` : "";
+  return `<div class="card tool-card" data-tool-card="${esc(t.id)}">
+    <div class="card-head"><div><h2>${esc(t.name)}</h2><p class="sub">${esc(t.description)}</p></div>
+      <span class="pill ${statusClass}">${esc(statusText)}</span></div>
+    <p class="help">${esc(t.message)}${version}</p>
+    <div class="row" style="margin-top:14px">
+      ${installed ? `<button class="btn sm ${enabled ? "danger" : "primary"}" data-act="tool-toggle" data-tool="${esc(t.id)}" data-enabled="${enabled ? "0" : "1"}" ${busy ? "disabled" : ""}>${enabled ? "Turn off" : "Turn on"}</button>` : ""}
+      ${installed ? `<button class="btn sm danger" data-act="tool-remove" data-tool="${esc(t.id)}" ${busy ? "disabled" : ""}>Remove</button>`
+                  : `<button class="btn sm primary" data-act="tool-install" data-tool="${esc(t.id)}" ${busy ? "disabled" : ""}>Install</button>`}
+    </div>
+    ${busy ? `<p class="note" style="margin-top:12px">Working on ${esc(t.name)}… The server will finish the requested change.</p>` : ""}
+  </div>`;
+}
+function drawTools() {
+  if (!S.tools) {
+    if (!S.toolsLoading && !S.toolsError) loadTools();
+    return S.toolsError ? `<div class="empty"><b>Couldn't load server tools</b>${esc(S.toolsError)}</div>` : `<div class="empty"><b>Loading server tools…</b></div>`;
+  }
+  return `<p class="help" style="margin-bottom:16px">These switches affect this Unknown Clipper server only. Package changes require root or passwordless sudo on the server.</p>
+    <div class="split">${toolCard(S.tools.tools.warp)}${toolCard(S.tools.tools.clamav)}</div>`;
+}
 function draw() {
   const a = S.data, [title, , sub] = TABS[S.tab];
   $("#nav").innerHTML = `<h4>Admin</h4>` + Object.entries(TABS).map(([k, [l, i]]) =>
@@ -448,6 +531,8 @@ function draw() {
      <button class="nav-item" data-act="logout">${ic("signout")}<span class="label">Sign out</span></button>`;
   $("#title").textContent = title; $("#subtitle").textContent = sub;
   $("#actions").innerHTML = `<button class="btn sm" data-act="refresh">Refresh</button>`;
+  if (S.tab === "tools") { $("#view").innerHTML = drawTools(); return; }
+  if (S.tab === "policy") { $("#view").innerHTML = drawPolicy(); return; }
   if (S.tab === "feedback") { if (!S.fb && !S.fbLoading) { S.fbLoading = true; loadFeedback().finally(() => S.fbLoading = false); } $("#view").innerHTML = drawFeedback(); return; }
   if (S.tab === "reports") { if (!S.reports && !S.reportsLoading) { S.reportsLoading = true; loadReports().finally(() => S.reportsLoading = false); } $("#view").innerHTML = drawReports(); return; }
   if (!a) return;
@@ -464,6 +549,8 @@ function go(tab, push = true) {
   S.tab = tab; if (push && location.pathname !== pathFor(tab)) history.pushState(null, "", pathFor(tab));
   if (tab === "feedback") loadFeedback();
   if (tab === "reports") loadReports();
+  if (tab === "policy") loadPolicy();
+  if (tab === "tools") loadTools();
   draw(); $("#main").scrollTo(0, 0);
 }
 addEventListener("popstate", () => go(fromPath(), false));
@@ -502,12 +589,38 @@ function confirmDialog(title, text, okLabel, danger) {
 
 let qTimer = null;
 document.addEventListener("input", e => { if (e.target.id === "q") { S.q = e.target.value; S.upage = 1; clearTimeout(qTimer); qTimer = setTimeout(loadUsers, 250); } });
+document.addEventListener("change", async e => {
+  const select = e.target.closest("select[data-act='policy-access']");
+  if (!select || S.policyBusy) return;
+  const id = select.dataset.id, access = select.value;
+  const u = (S.policy?.users || []).find(x => x.id === id);
+  if (!u) return;
+  const current = u.role === "admin" ? "admin" : u.whitelisted ? "whitelist" : "non_whitelist";
+  if (access === current) return;
+  S.policyBusy = true; draw();
+  try {
+    S.policy = await send("/api/admin/clipping/access", {user_id: id, access});
+    const label = {admin: "Admin", whitelist: "Whitelisted", non_whitelist: "Not whitelisted"}[access];
+    if (S.me?.id === id && access !== "admin") {
+      toast("Access updated. You have been signed out.", "ok");
+      location.href = "/app";
+      return;
+    }
+    toast(`Access changed to ${label}`, "ok");
+  } catch (err) {
+    toast(err.message, "bad");
+    await loadPolicy();
+  } finally {
+    S.policyBusy = false;
+    if (S.tab === "policy") draw();
+  }
+});
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b) return;
   const a = b.dataset.act, d = b.dataset;
   try {
     if (a === "tab") { e.preventDefault(); return go(d.k); }
-    if (a === "refresh") { await load(); await loadFeedback(); if (S.tab === "users") await loadUsers(); return toast("Up to date", "ok"); }
+    if (a === "refresh") { await load(); await loadFeedback(); if (S.tab === "users") await loadUsers(); if (S.tab === "tools") await loadTools(); if (S.tab === "policy") await loadPolicy(); return toast("Up to date", "ok"); }
     if (a === "upage") { S.upage = Number(d.p); await loadUsers(); return $("#main").scrollTo(0, 0); }
     if (a === "fbfilter") { S.fbStatus = d.k; return loadFeedback(); }
     if (a === "fbset") { await send(`/api/admin/feedback/${d.id}`, {status: d.s}); toast(d.s === "done" ? "Marked done" : "Reopened", "ok"); return loadFeedback(); }
@@ -542,6 +655,34 @@ document.addEventListener("click", async e => {
       await send(`/api/admin/users/${encodeURIComponent(d.id)}/delete`, {confirm: typed});
       toast("Account deleted", "ok"); await load(); return loadUsers();
     }
+    if (a === "policy-save") {
+      S.policyBusy = true; draw();
+      try {
+        const patch = {creation_enabled: $("[data-policy=creation_enabled]").checked,
+          whitelist_enabled: $("[data-policy=whitelist_enabled]").checked,
+          monthly_limit: Number($("#policy-monthly").value || 0),
+          max_duration_seconds: Number($("#policy-duration").value || 0) * 60};
+        await api("/api/admin/clipping", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(patch)});
+        toast("Clipping policy saved", "ok"); await loadPolicy();
+      } finally { S.policyBusy = false; if (S.tab === "policy") draw(); }
+      return;
+    }
+    if (a === "tool-toggle" || a === "tool-install" || a === "tool-remove") {
+      const tool = d.tool, name = S.tools?.tools?.[tool]?.name || tool;
+      if (a === "tool-remove" && !await confirmDialog(`Remove ${name}?`,
+        `${name} will be turned off and its system package will be removed. Your videos, clips and app settings are not deleted.`, "Remove", true)) return;
+      S.toolBusy = true; draw();
+      try {
+        const body = a === "tool-toggle" ? {tool, action:"set", enabled:d.enabled === "1"}
+          : a === "tool-install" ? {tool, action:"install"} : {tool, action:"remove", confirm:true};
+        const result = await send("/api/admin/tools", body);
+        toast(result.notice || `${name} updated`, "ok");
+      } finally {
+        S.toolBusy = false;
+        await loadTools();
+      }
+      return;
+    }
     if (a === "logout") { await fetch("/api/auth/logout", {method:"POST"}); location.href = "/"; return; }
   } catch (err) { toast(err.message, "bad"); }
 });
@@ -550,8 +691,9 @@ document.addEventListener("click", async e => {
   S.tab = fromPath(); draw();
   try { S.me = (await api("/api/auth/me")).user; } catch {}
   await load();
+  if (S.tab === "policy") loadPolicy();
   if (S.tab !== "feedback") loadFeedback();   // for the count beside Feedback
-  setInterval(() => { if (!$("#dlg").open && document.visibilityState === "visible") { load(); if (S.tab !== "feedback") loadFeedback(); if (S.tab === "reports") loadReports(); } }, 30000);
+  setInterval(() => { if (!$("#dlg").open && document.visibilityState === "visible") { load(); if (S.tab !== "feedback") loadFeedback(); if (S.tab === "reports") loadReports(); if (S.tab === "tools" && !S.toolBusy) loadTools(); if (S.tab === "policy" && !S.policyBusy) loadPolicy(); } }, 30000);
 })();
 </script>
 </body>

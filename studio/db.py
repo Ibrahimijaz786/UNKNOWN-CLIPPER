@@ -45,6 +45,16 @@ sessions = sa.Table(
     sa.Column("ip", sa.String(64)),
     sa.Column("agent", sa.String(300)),
 )
+mcp_tokens = sa.Table(                                                        # AI clients authenticate as themselves, never as an admin
+    "mcp_tokens", meta,
+    sa.Column("id", sa.String(40), primary_key=True),                         # public id used for revocation
+    sa.Column("token_hash", sa.String(64), unique=True, nullable=False, index=True),
+    sa.Column("user_id", sa.String(40), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
+    sa.Column("name", sa.String(80), nullable=False, server_default=""),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("last_used_at", sa.Float),
+    sa.Column("revoked_at", sa.Float),
+)
 usage = sa.Table(                                                             # one row per AI call
     "usage", meta,
     sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
@@ -56,6 +66,34 @@ usage = sa.Table(                                                             # 
     sa.Column("creator", sa.String(80)),
     sa.Column("place", sa.String(200)),
     sa.Index("usage_user_t", "user_id", "t"),
+)
+
+
+# Clipping access is server policy, not a browser setting.  The defaults are
+# deliberately kept in one place (studio/clipping.py); these tables persist the
+# admin's choices and the source jobs that have already consumed this month's
+# allowance.  A row per job, rather than a counter, makes retries and deleted
+# jobs safe to reason about and works with both SQLite and PostgreSQL.
+clipping_settings = sa.Table(                                                 # one JSON document, keyed by "default"
+    "clipping_settings", meta,
+    sa.Column("key", sa.String(40), primary_key=True),
+    sa.Column("value", sa.Text, nullable=False),
+    sa.Column("updated_at", sa.Float, nullable=False),
+)
+clipping_whitelist = sa.Table(                                                # user ids, never domains or creator names
+    "clipping_whitelist", meta,
+    sa.Column("user_id", sa.String(40), sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    sa.Column("added_at", sa.Float, nullable=False),
+)
+source_usage = sa.Table(                                                      # one accepted source video/job per row
+    "source_usage", meta,
+    sa.Column("job_id", sa.String(80), primary_key=True),
+    sa.Column("user_id", sa.String(40), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
+    sa.Column("created_at", sa.Float, nullable=False),
+    sa.Column("kind", sa.String(20), nullable=False, server_default="video"),
+    sa.Column("source_type", sa.String(20), nullable=False, server_default=""),
+    sa.Column("duration", sa.Float, nullable=False, server_default="0"),
+    sa.Index("source_usage_user_created", "user_id", "created_at"),
 )
 
 

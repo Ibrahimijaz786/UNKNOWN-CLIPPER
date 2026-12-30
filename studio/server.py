@@ -28,8 +28,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from . import admin as admins, botlink
 from . import campaigns, discover, rising
 from . import account, load, shortcut, updates
-from . import (accounts, ai, alerts, auth, brain, config, creators, ctx, db, ensure_tools, jobs, live, media, posting,
-               profiles, render, safe, templates, transcribe, usage)
+from . import (accounts, ai, alerts, auth, brain, clipping, config, creators, ctx, db, editing, ensure_tools, exports, jobs, live, mcp_auth, media, posting,
+               profiles, render, safe, server_tools, templates, transcribe, usage, virality)
 
 from . import tools as _tools  # noqa: E402
 
@@ -126,6 +126,10 @@ def _startup():
         from . import fetch_model
         threading.Thread(target=lambda: _quiet(fetch_model.ensure), daemon=True).start()
     jobs.start()
+    try:
+        clipping.backfill()       # count source jobs saved before this policy existed
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     from . import growth_optimizer
     growth_optimizer.ensure_tables()      # the growth (self-improvement) tables
     live.start()
@@ -263,7 +267,7 @@ class Gate:
             # decided before a single byte of the file is accepted: verified, has a free slot, has disk space
             def allowed():
                 with ctx.as_user(user.id):
-                    _need_verified(); _job_slots(); _quota()                     # noqa: E702
+                    _need_verified(); _check_new_source(); _job_slots(); _quota()  # noqa: E702
             try:
                 await run_in_threadpool(allowed)
             except HTTPException as e:
@@ -453,11 +457,27 @@ def _need_verified():
         raise HTTPException(403, "Confirm your email first. We sent you a link when you signed up; you can send a new one from the banner at the top.")
 
 
-def _need_admin():
-    """Only an admin may start work that makes clips on this server."""
-    u = auth.get_user(ctx.uid())
-    if not u or not getattr(u, "is_admin", False) or u.disabled:
-        raise HTTPException(403, "Only an admin can create clips on this server.")
+def _policy_call(fn, *args, **kwargs):
+    """Translate a server policy refusal without letting it become a 400/500."""
+    try:
+        return fn(*args, **kwargs)
+    except clipping.Refused as e:
+        raise HTTPException(e.status, str(e))
+
+
+def _check_new_source(count=1, durations=None, check_quota=True):
+    return _policy_call(clipping.check_new_source, ctx.uid(), count=count, durations=durations, check_quota=check_quota)
+
+
+def _check_existing(job):
+    return _policy_call(clipping.check_existing, job)
+
+
+def _create_job(*args, **kwargs):
+    try:
+        return jobs.create(*args, **kwargs)
+    except clipping.Refused as e:
+        raise HTTPException(e.status, str(e))
 
 
 # ================================================================ pages
@@ -806,7 +826,8 @@ def status(request: Request):
             "youtube": accounts.youtube_ready(), "connect": {p: accounts.can_connect(p) and (accounts.app_open(p) or bool(getattr(me_, "is_admin", False))) for p in accounts.PLATFORM_NAMES}, "open": {p: accounts.can_connect(p) and accounts.app_open(p) for p in accounts.PLATFORM_NAMES}, "max_upload_mb": config.MAX_UPLOAD_MB, "upload_part_mb": config.UPLOAD_PART_MB, "max_batch": config.MAX_ACTIVE_JOBS_PER_USER,
             "styles": {k: v["label"] for k, v in render.STYLES.items()}, "layouts": render.LAYOUTS, "speech": _speech_brief(),
             "cap_langs": brain.CAP_LANGS,
-            "waiting_posts": posting.waiting(), "posted_posts": posting.posted(), "release": config.RELEASE}
+            "waiting_posts": posting.waiting(), "posted_posts": posting.posted(), "release": config.RELEASE,
+            "clipping": _policy_call(clipping.status_for, me_)}
 
 
 def _speech_brief() -> dict:
@@ -873,7 +894,7 @@ def _job_slots():
         raise HTTPException(429, f"You already have {config.MAX_ACTIVE_JOBS_PER_USER} videos in progress. Wait for one to finish.")
 
 
-_create_lock = threading.Lock()      # "do I have a free slot?" and "take it" happen together, so bursts cannot slip past the limit
+_create_lock = clipping.creation_lock()  # shared with jobs.create: slot checks, batch checks and usage writes are atomic
 _lookups = threading.BoundedSemaphore(8)   # link and channel previews running at once, whole server
 _disk: dict = {}
 
@@ -994,7 +1015,6 @@ def _need_ai():
 @app.post("/api/jobs")
 def create_from_link(body: dict = Body(...)):
     _need_verified()
-    _need_admin()
     _quota()
     _need_ai()                                   # no working AI key, no clipping
     _throttle("newjob:" + ctx.uid(), 30, 600)
@@ -1007,6 +1027,7 @@ def create_from_link(body: dict = Body(...)):
     if creator and not creators.get(creator):
         raise HTTPException(404, "No such streamer")
     opts_in = body.get("options") or {}
+    seen = media._PREVIEWS.get(url)  # already looked up while the user was typing
     kind = media.source_kind(url)
     vids = []
     if kind:
@@ -1020,16 +1041,29 @@ def create_from_link(body: dict = Body(...)):
     try:
         with _create_lock:
             _job_slots()
+            # Keep the existing active-slot behaviour, but make one quota
+            # decision for every item that will actually be created.  No job is
+            # created until the whole selected batch passes.
+            free = max(1, config.MAX_ACTIVE_JOBS_PER_USER - jobs.busy_count()) if len(vids) > 1 else 1
+            selected = vids[:free] if len(vids) > 1 else vids
+            if not selected:
+                selected = [{"url": url, "title": url, "duration": (seen or {}).get("duration", 0)}]
+            # Single jobs enforce the same policy inside jobs.create.  Keeping
+            # that final gate there also covers callers which delegate job
+            # creation; only a multi-video batch needs an atomic pre-check here.
             if len(vids) > 1:
-                free = max(1, config.MAX_ACTIVE_JOBS_PER_USER - jobs.busy_count())
-                made = [jobs.create({"type": "url", "url": v["url"], "name": v["title"] or v["url"]}, opts_in, creator=creator) for v in vids[:free]]
+                _check_new_source(count=len(selected), durations=[v.get("duration") for v in selected])
+            if len(vids) > 1:
+                made = [_create_job({"type": "url", "url": v["url"], "name": v["title"] or v["url"],
+                                     "duration": v.get("duration") or 0}, opts_in, creator=creator)
+                        for v in selected]
                 return {"jobs": [jobs.public(j) for j in made], "batch": True, "total": len(vids)}
-            one = vids[0] if vids else None
-            job = jobs.create({"type": "url", "url": one["url"] if one else url,
-                               "name": one["title"] if one else url}, opts_in, creator=creator)
+            one = selected[0]
+            job = _create_job({"type": "url", "url": one.get("url") or url,
+                               "name": one.get("title") or url, "duration": one.get("duration") or 0},
+                              opts_in, creator=creator)
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e) if isinstance(e, ValueError) else "Those options aren't valid.")
-    seen = media._PREVIEWS.get(url)  # already looked up while the user was typing: show it straight away
     if seen and seen.get("kind", "video") == "video":
         job.update(title=seen["title"], uploader=seen["uploader"], duration=seen["duration"])
         jobs.save(job)
@@ -1070,7 +1104,7 @@ _BAD_HEADS = (b"MZ", b"\x7fELF", b"PK\x03\x04", b"Rar!", b"7z\xbc\xaf\x27\x1c", 
 def _malware_check(path, ext: str):
     """None if the upload may go ahead, else the reason it was refused. Every upload — the admin's included — must prove it really is the video it claims to be: its
     first bytes are a video's, the container inside matches the name outside, and ffprobe finds real video in
-    it. Other people's files are also virus-scanned with ClamAV 1.5.5 when clamscan is installed; the admin's own uploads skip that step."""
+    it. Other people's files are also virus-scanned with ClamAV when it is installed and enabled in Admin → Server tools; the admin's own uploads keep their existing skip."""
     try:
         with open(path, "rb") as f:
             head = f.read(16)
@@ -1090,14 +1124,14 @@ def _malware_check(path, ext: str):
     if "video" not in {s.get("codec_type") for s in data.get("streams") or []}:
         return "That file has no video in it, so it was refused."
     # ClamAV runs only here, only for an upload, and closes straight after: the standalone scanner is used
-    # (no daemon is left running between uploads). The admin account's own uploads skip this step; the
-    # checks above still apply to them.
+    # (no daemon is left running between uploads). The admin can switch it off in Server tools; the admin
+    # account's own uploads keep their existing skip, and the checks above still apply to every upload.
     try:
         _u = auth.get_user(ctx.uid())
         _admin = bool(_u and _u.is_admin)
     except Exception:
         _admin = False
-    scan = None if _admin else shutil.which("clamscan")
+    scan = None if _admin or not server_tools.clam_enabled() else shutil.which("clamscan")
     if scan:
         try:
             _dbs = [Path("/var/lib/clamav/main.cvd"), Path("/var/lib/clamav/main.cld"), Path("/var/lib/clamav/daily.cvd"), Path("/var/lib/clamav/daily.cld")]
@@ -1115,7 +1149,7 @@ def _malware_check(path, ext: str):
 @app.post("/api/upload")
 def create_from_file(file: UploadFile = File(...), options: str = Form("{}"), creator: str = Form("")):
     _need_verified()
-    _need_admin()
+    _check_new_source()       # refuse before reading/scanning a file when access is closed
     _need_ai()
     _job_slots()
     name, ext = _upload_name(file.filename)
@@ -1145,16 +1179,23 @@ def create_from_file(file: UploadFile = File(...), options: str = Form("{}"), cr
         try:
             with _create_lock:
                 _job_slots()
-                job = jobs.create({"type": "file", "path": str(tmp), "name": name}, opts, enqueue=False, creator=creator or None)
+                job = _create_job({"type": "file", "path": str(tmp), "name": name}, opts, enqueue=False, creator=creator or None)
         except (ValueError, TypeError):
             raise HTTPException(400, "Those options aren't valid.")
         _disk.pop(ctx.uid(), None)
         dest = jobs.job_dir(job["id"]) / ("source" + ext)
-        shutil.move(str(tmp), dest)
+        try:
+            shutil.move(str(tmp), dest)
+            job["source"]["path"] = str(dest)
+            jobs.enqueue(job)
+        except Exception:
+            # The job and its source-usage row were created before the file
+            # was moved.  Roll both back if the file or queue handoff fails.
+            jobs.delete(job["id"], refund=True)
+            raise
     finally:
         tmp.unlink(missing_ok=True)
-    job["source"]["path"] = str(dest)
-    jobs.enqueue(job)
+    _disk.pop(ctx.uid(), None)
     return jobs.public(job)
 
 
@@ -1220,7 +1261,7 @@ def _up_get(upid: str) -> dict:
 @app.post("/api/upload/start")
 def upload_start(body: dict = Body(...)):
     _need_verified()
-    _need_admin()
+    _check_new_source()       # do not accept parts for an upload that cannot be finished
     _job_slots()
     _quota()
     _need_ai()                                   # no working AI key, no clipping
@@ -1297,7 +1338,7 @@ async def upload_part(request: Request, upid: str, n: int):
 def upload_finish(upid: str):
     meta = _up_get(upid)
     _need_verified()
-    _need_admin()
+    _check_new_source()       # policy may have changed while the pieces were uploading
     d = _up_root() / f"up-{upid}"
     with _up_lock:                                    # two "finish" calls for one upload make one video, not two
         if not (d / "meta.json").is_file():
@@ -1311,29 +1352,33 @@ def upload_finish(upid: str):
         try:
             with _create_lock:
                 _job_slots()
-                job = jobs.create({"type": "file", "path": "", "name": meta["name"]}, meta["options"], enqueue=False,
+                job = _create_job({"type": "file", "path": "", "name": meta["name"]}, meta["options"], enqueue=False,
                                   creator=meta["creator"] or None)
         except (ValueError, TypeError):
             raise HTTPException(400, "Those options aren't valid.")
         dest = jobs.job_dir(job["id"]) / ("source" + meta["ext"])
         try:
-            with dest.open("wb") as out:
-                for p in parts:
-                    with p.open("rb") as src:
-                        shutil.copyfileobj(src, out, 4 * 1024 * 1024)
-        except OSError:
-            jobs.delete(job["id"])
-            raise HTTPException(507, "There wasn't room to save this file. Delete some older videos and try again.")
-        bad = _malware_check(dest, meta["ext"])          # really a video, not a program in a video's name?
-        if bad:
-            jobs.delete(job["id"])
-            dest.unlink(missing_ok=True)
+            try:
+                with dest.open("wb") as out:
+                    for p in parts:
+                        with p.open("rb") as src:
+                            shutil.copyfileobj(src, out, 4 * 1024 * 1024)
+            except OSError:
+                raise HTTPException(507, "There wasn't room to save this file. Delete some older videos and try again.")
+            bad = _malware_check(dest, meta["ext"])      # really a video, not a program in a video's name?
+            if bad:
+                shutil.rmtree(d, ignore_errors=True)
+                raise HTTPException(400, bad)
             shutil.rmtree(d, ignore_errors=True)
-            raise HTTPException(400, bad)
-        shutil.rmtree(d, ignore_errors=True)
+            job["source"]["path"] = str(dest)
+            jobs.enqueue(job)
+        except Exception:
+            # A failed move, scan, or enqueue must not permanently consume a
+            # monthly source slot.  Keep unfinished parts for a retry unless
+            # the scan explicitly rejected the file (handled above).
+            jobs.delete(job["id"], refund=True)
+            raise
     _disk.pop(ctx.uid(), None)
-    job["source"]["path"] = str(dest)
-    jobs.enqueue(job)
     return jobs.public(job)
 
 
@@ -1360,6 +1405,7 @@ def retry_job(jid: str):
     job = jobs.get(jid)
     if not job:
         raise HTTPException(404, "No such video")
+    _check_existing(job)                 # retries reuse the source slot; they do not add another one
     try:
         return jobs.public(jobs.retry(job))
     except ValueError as e:
@@ -1370,7 +1416,6 @@ def retry_job(jid: str):
 def clip_anyway(jid: str):
     """The AI found nothing clip-worthy: look again, and this time take the best moments there are. The transcript
     is reused; only the AI looks again."""
-    _need_admin()
     job = jobs.get(jid)
     if not job:
         raise HTTPException(404, "No such video")
@@ -1384,6 +1429,7 @@ def clip_anyway(jid: str):
         raise HTTPException(400, "This video has no transcript to look at again. Add it again to make clips.")
     if (job.get("source") or {}).get("type") != "url" and not jobs._source_files(job):
         raise HTTPException(400, "The original upload is no longer on our server. Upload the video again to clip it.")
+    _check_existing(job)
     _job_slots()
     _need_ai()
     job["options"]["force"] = True
@@ -1395,13 +1441,13 @@ def clip_anyway(jid: str):
 
 @app.post("/api/jobs/{jid}/clips/{cid}/render")
 def rerender(jid: str, cid: str, body: dict = Body(...)):
-    _need_admin()
     job = _job_or_404(jid)
     clip = next((c for c in job["clips"] if c["id"] == cid), None)
     if not clip:
         raise HTTPException(404, "No such clip")
     if job["status"] in ("queued", "running") or clip.get("status") in ("queued", "rendering"):
         raise HTTPException(409, "This clip is still being made. Try again when it has finished.")
+    _check_existing(job)
     _throttle("render:" + ctx.uid(), 20, 600, "That's a lot of re-makes in a short time. Wait a few minutes.")
     try:
         jobs.request_render(jid, cid, body)
@@ -1416,6 +1462,67 @@ def _clip_or_404(jid: str, cid: str):
     if not clip:
         raise HTTPException(404, "No such clip")
     return job, clip
+
+
+@app.get("/api/jobs/{jid}/clips/{cid}/words")
+def clip_words(jid: str, cid: str):
+    """Word/phrase timings for the Studio, in original-clip seconds."""
+    job, clip = _clip_or_404(jid, cid)
+    return {"words": editing.caption_words(job, clip), "duration": editing.duration_of(clip),
+            "cuts": clip.get("edit_cuts") or []}
+
+
+@app.put("/api/jobs/{jid}/clips/{cid}/edit")
+def clip_edit(jid: str, cid: str, body: dict = Body(...)):
+    """Save reversible cuts; the raw render is never overwritten."""
+    job, _clip = _clip_or_404(jid, cid)
+    _check_existing(job)
+    _throttle("clipedit:" + ctx.uid(), 30, 600)
+    try:
+        jobs.request_edit(jid, cid, body)
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    return jobs.public(_job_or_404(jid))
+
+
+@app.post("/api/jobs/{jid}/clips/{cid}/virality")
+def clip_virality(jid: str, cid: str):
+    """Ask for a fresh virality breakdown, with safe legacy defaults on failure."""
+    job, clip = _clip_or_404(jid, cid)
+    _throttle("clipviral:" + ctx.uid(), 12, 600)
+    words = editing.caption_words(job, clip)
+    virality.ensure(job, clip, words, force=True)
+    jobs.save(job)
+    jobs.write_clip_sidecar(job, clip)
+    return jobs.public(job)
+
+
+def _clip_export(jid: str, cid: str, kind: str):
+    job, clip = _clip_or_404(jid, cid)
+    if kind not in exports.FORMATS:
+        raise HTTPException(404, "Unknown export format")
+    try:
+        payload = exports.make(kind, job, clip)
+        filename = exports.export_name(clip, kind, cid)
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    # Both forms are supplied: ASCII fallback for old clients and UTF-8 for
+    # Roman Urdu/Hindi titles. The name is stripped of path separators above.
+    ascii_name = filename.encode("ascii", "ignore").decode("ascii") or "clip" + exports.FORMATS[kind][1]
+    ascii_name = ascii_name.replace("\\", "_").replace('"', "_")
+    disposition = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
+    return Response(payload, media_type=exports.FORMATS[kind][0],
+                    headers={"Content-Disposition": disposition, "Cache-Control": "private, no-store"})
+
+
+@app.get("/api/jobs/{jid}/clips/{cid}/export.{kind}")
+def clip_export_dot(jid: str, cid: str, kind: str):
+    return _clip_export(jid, cid, kind)
+
+
+@app.get("/api/jobs/{jid}/clips/{cid}/export/{kind}")
+def clip_export(jid: str, cid: str, kind: str):
+    return _clip_export(jid, cid, kind)
 
 
 @app.put("/api/jobs/{jid}/clips/{cid}/text")
@@ -1471,13 +1578,13 @@ def edit_clip_text(jid: str, cid: str, body: dict = Body(...)):
 
 @app.post("/api/jobs/{jid}/clips/{cid}/copy")
 def copy_clip(jid: str, cid: str, body: dict = Body(...)):
-    _need_admin()
     job = _job_or_404(jid)
     clip = next((c for c in job["clips"] if c["id"] == cid), None)
     if not clip:
         raise HTTPException(404, "No such clip")
     if job["status"] in ("queued", "running") or clip.get("status") in ("queued", "rendering"):
         raise HTTPException(409, "This clip is still being made. Try again when it has finished.")
+    _check_existing(job)
     _throttle("render:" + ctx.uid(), 20, 600, "That's a lot of re-makes in a short time. Wait a few minutes.")
     try:
         new = jobs.copy_clip(jid, cid, body)
@@ -1570,7 +1677,7 @@ def delete_my_account(request: Request, body: dict = Body(...)):
 
 @app.get("/media/{jid}/{name}")
 def media_file(jid: str, name: str, download: int = 0):
-    if not re.fullmatch(r"[\w\-]+\.(mp4|jpg)", name):
+    if not re.fullmatch(r"[\w\-]+(?:\.edited)?\.(mp4|jpg)", name):
         raise HTTPException(404)
     job = _job_or_404(jid)
     f = Path(job["dir"]) / "clips" / name
@@ -1579,9 +1686,12 @@ def media_file(jid: str, name: str, download: int = 0):
     save_as = name
     if download and name.endswith(".mp4"):
         # a clip is saved under its title, not "clip01.mp4", the same as when several are downloaded as a zip
-        clip = next((c for c in job.get("clips", []) if Path(str(c.get("file") or "")).name == name), None)
+        clip = next((c for c in job.get("clips", []) if name in {Path(str(c.get("file") or "")).name,
+                                                                 Path(str(c.get("edited_file") or "")).name}), None)
         if clip:
-            save_as = account.clip_title_name(clip, Path(name).stem) + ".mp4"
+            suffix = ".edited.mp4" if name == Path(str(clip.get("edited_file") or "")).name else ".mp4"
+            fallback = Path(name).stem.removesuffix(".edited")
+            save_as = account.clip_title_name(clip, fallback) + suffix
     return FileResponse(f, filename=save_as if download else None, headers={"Cache-Control": "private, max-age=300"})
 
 
@@ -2121,9 +2231,6 @@ def discover_follow(body: dict = Body(...)):
     """Clip this streamer 24/7: add them as a creator (or use the one already added) with auto-record on, and if
     they are live right now, start recording straight away. With "record": false they are only added: nothing is
     recorded and auto-record stays as it is, until the person says so."""
-    only_add = body.get("record") is False
-    if not only_add:
-        _need_admin()
     _throttle("dfollow:" + ctx.uid(), 20, 600)
     name = re.sub(r"\s+", " ", str(body.get("name") or "")).strip()[:60]
     raw = body.get("channels")
@@ -2254,8 +2361,6 @@ def list_creators():
 
 @app.post("/api/creators")
 def new_creator(body: dict = Body(...)):
-    if body.get("auto_watch"):
-        _need_admin()
     _channel_ok(body)
     if len(creators.all_creators()) >= config.MAX_CREATORS:
         raise HTTPException(400, f"This server allows {config.MAX_CREATORS} creators per account.")
@@ -2270,8 +2375,6 @@ def new_creator(body: dict = Body(...)):
 
 @app.put("/api/creators/{cid}")
 def edit_creator(cid: str, body: dict = Body(...)):
-    if body.get("auto_watch"):
-        _need_admin()
     _throttle("cedit:" + ctx.uid(), 60, 600)
     _channel_ok(body)
     try:
@@ -2291,8 +2394,10 @@ def edit_creator(cid: str, body: dict = Body(...)):
 @app.post("/api/creators/{cid}/live")
 def go_live(cid: str, body: dict = Body(default={})):
     _need_verified()
-    _need_admin()
     _need_ai()
+    # Check before changing the creator's auto-record state.  start_session()
+    # checks again inside jobs.create so automatic recordings are covered too.
+    _check_new_source()
     try:
         c = creators.get(cid)
     except ValueError:
@@ -2308,6 +2413,8 @@ def go_live(cid: str, body: dict = Body(default={})):
         creators._write(c)
     try:
         return jobs.public(live.start_session(c, url))
+    except clipping.Refused as e:
+        raise HTTPException(e.status, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -2334,10 +2441,10 @@ def stop_live(jid: str, body: dict = Body(default={})):
 
 @app.post("/api/live/{jid}/clip")
 def clip_now(jid: str, body: dict = Body(...)):
-    _need_admin()
     s = live.mine(jid)
     if not s or s.ended:
         raise HTTPException(404, "This recording has already ended")
+    _check_existing(s.job)
     _throttle("clipnow:" + ctx.uid(), 6, 60, "Give it a moment: your last clips are still being made.")
     if len(s.manual) >= 3:
         raise HTTPException(429, "Give it a moment: your last clips are still being made.")
@@ -2355,20 +2462,27 @@ def ai_usage():
 
 
 # ---------------------------------------------------------------- the AI key and model, set from the dashboard
-# Only the owner (or an admin, when accounts are on) reaches these. The key is never sent back to the page.
+# Every signed-in user manages their own private AI vault.  The key is never sent back to the page.
+def _ai_user(request: Request):
+    user = _me(request)
+    if not user:
+        raise HTTPException(401, "Please sign in.")
+    return user
+
+
 def _ai_error(e) -> str:
-    return safe.friendly(e, 300).replace(ai.key() or "\0", "<key>")
+    return ai.redact(safe.friendly(e, 300))
 
 
 @app.get("/api/ai")
 def ai_get(request: Request):
-    _admin(request)
+    _ai_user(request)
     return ai.public()
 
 
 @app.put("/api/ai")
 def ai_put(request: Request, body: dict = Body(...)):
-    _admin(request)
+    _ai_user(request)
     k = body.get("key")
     try:
         out = ai.save(body.get("provider"), body.get("models"), body.get("base_url") or "",
@@ -2383,7 +2497,7 @@ def ai_put(request: Request, body: dict = Body(...)):
 
 @app.delete("/api/ai/key")
 def ai_remove_key(request: Request, body: dict = Body(default={})):
-    _admin(request)
+    _ai_user(request)
     out = ai.remove_key(body.get("provider"), body.get("index"))
     usage.forget_all()
     ctx.bump()
@@ -2392,7 +2506,7 @@ def ai_remove_key(request: Request, body: dict = Body(default={})):
 
 @app.post("/api/ai/models")
 def ai_models(request: Request, body: dict = Body(default={})):
-    _admin(request)
+    _ai_user(request)
     _throttle("aimodels:" + ctx.uid(), 30, 600)
     try:
         return {"models": ai.list_models(body.get("provider"), body.get("base_url"), body.get("key"))}
@@ -2406,7 +2520,7 @@ def ai_models(request: Request, body: dict = Body(default={})):
 
 @app.post("/api/ai/test")
 def ai_test(request: Request, body: dict = Body(default={})):
-    _admin(request)
+    _ai_user(request)
     _throttle("aitest:" + ctx.uid(), 20, 600)
     try:
         return ai.test(body.get("provider"), body.get("model"))
@@ -2418,7 +2532,7 @@ def ai_test(request: Request, body: dict = Body(default={})):
 
 @app.get("/api/ai/status")
 def ai_status(request: Request, force: int = 0):
-    _admin(request)
+    _ai_user(request)
     _throttle("aistatus:" + ctx.uid(), 30, 600)
     return ai.provider_status(bool(force))
 
@@ -2972,6 +3086,86 @@ def _uid_ok(uid: str) -> str:
     return uid
 
 
+@app.get("/api/admin/tools")
+def admin_server_tools(request: Request):
+    """Installed state and the admin-managed switches for server tools."""
+    _admin(request)
+    return server_tools.status()
+
+
+@app.post("/api/admin/tools")
+def admin_server_tool_action(request: Request, body: dict = Body(...)):
+    """Run one fixed tool action.  The gate and this check both require an admin."""
+    _admin(request)
+    try:
+        return server_tools.perform_action(body.get("tool"), body.get("action"), body.get("enabled"), body.get("confirm") is True)
+    except server_tools.ToolError as e:
+        raise HTTPException(e.status, str(e))
+
+
+@app.get("/api/admin/clipping")
+def admin_clipping_get(request: Request):
+    """Persistent clipping policy, whitelist and per-account monthly usage."""
+    _admin(request)
+    return clipping.admin_state()
+
+
+@app.put("/api/admin/clipping")
+@app.post("/api/admin/clipping/settings")
+def admin_clipping_put(request: Request, body: dict = Body(...)):
+    me = _admin(request)
+    patch = body.get("settings") if isinstance(body.get("settings"), dict) else body
+    try:
+        saved = clipping.update_settings(patch)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    with db.engine.begin() as c:
+        admins._log(c, me.id, "clipping_policy", detail=json.dumps(saved, sort_keys=True)[:300])
+    # Tell non-admins immediately when the global switch closes creation; the
+    # bell notice is deduplicated by clipping's monthly reference.
+    if saved.get("creation_enabled") is False:
+        try:
+            from . import notices
+            for uid in auth.user_ids():
+                u = auth.get_user(uid)
+                if u and not u.is_admin:
+                    notices.add(uid, "account", "Clipping is admin-only for now",
+                                "The administrator has paused clipping for non-admin accounts.", "/app",
+                                ref=f"clipping-off-{time.strftime('%Y-%m')}")
+        except Exception:  # noqa: BLE001 - policy is saved even if a notice cannot be written
+            pass
+    return clipping.admin_state()
+
+
+@app.post("/api/admin/clipping/whitelist")
+def admin_clipping_whitelist(request: Request, body: dict = Body(...)):
+    me = _admin(request)
+    uid = str(body.get("user_id") or body.get("uid") or "").strip()
+    enabled = body.get("enabled", True)
+    try:
+        clipping.set_whitelist(uid, enabled)
+    except clipping.Refused as e:
+        raise HTTPException(e.status, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    with db.engine.begin() as c:
+        admins._log(c, me.id, "clipping_whitelist", uid, ("added" if enabled else "removed"))
+    return clipping.admin_state()
+
+
+@app.post("/api/admin/clipping/access")
+def admin_clipping_access(request: Request, body: dict = Body(...)):
+    """Change one account's Admin / Whitelist / Not whitelisted choice."""
+    me = _admin(request)
+    uid = str(body.get("user_id") or body.get("uid") or "").strip()
+    access = str(body.get("access") or "").strip()
+    try:
+        admins.set_access(me, uid, access)
+    except admins.Refused as e:
+        raise HTTPException(e.status, str(e))
+    return clipping.admin_state()
+
+
 @app.get("/api/admin/overview")
 def admin_overview(request: Request):
     _admin(request)
@@ -3037,6 +3231,114 @@ def _bot_guard(request: Request):
     got = (request.headers.get("x-bot-token") or "").strip()
     if not got or not hmac.compare_digest(got, botlink.token()):
         raise HTTPException(401, "Bad bot token")
+
+
+def _mcp_auth(request: Request):
+    """Authenticate an MCP client without trusting a user-supplied account id.
+
+    A per-user token identifies its owner directly.  The existing Discord bot
+    token remains an alternative for linked accounts; neither path requires or
+    grants administrator privileges.
+    """
+    api = (request.headers.get("x-api-token") or "").strip()
+    if not api:
+        auth_header = request.headers.get("authorization") or ""
+        if auth_header.lower().startswith("bearer "):
+            api = auth_header[7:].strip()
+    if api:
+        user = mcp_auth.user_for_token(api)
+        if user:
+            return "user", user
+    bot = (request.headers.get("x-bot-token") or "").strip()
+    if bot and hmac.compare_digest(bot, botlink.token()):
+        return "bot", botlink.by_discord(request.query_params.get("discord_id") or "")
+    raise HTTPException(401, "Bad or missing MCP token")
+
+
+def _mcp_user(request: Request):
+    kind, identity = _mcp_auth(request)
+    if kind == "user":
+        user = identity
+    else:
+        if not identity:
+            raise HTTPException(403, "Link this Discord account before using MCP job tools")
+        user = auth.get_user(identity["u"])
+    if not user or user.disabled:
+        raise HTTPException(403, "The MCP user is not available")
+    if not auth.is_verified(user.id):
+        raise HTTPException(403, "Confirm your email before using MCP job tools")
+    return user
+
+
+# ------------------------------------------------------- per-user MCP credentials
+# These routes use the browser session, so they are deliberately not under the
+# open /api/bot/ prefix.  Normal signed-in users, including non-admins, can
+# manage only their own tokens; the AI client uses the separate token routes above.
+def _mcp_session_user(request: Request):
+    user = _me(request)
+    if not user:
+        raise HTTPException(401, "Please sign in.")
+    if not auth.is_verified(user.id):
+        raise HTTPException(403, "Confirm your email before creating an MCP token.")
+    return user
+
+
+@app.post("/api/mcp/tokens")
+def mcp_token_create(request: Request, body: dict = Body(default={})):
+    user = _mcp_session_user(request)
+    try:
+        return mcp_auth.create_token(user.id, str(body.get("name") or ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/mcp/tokens")
+def mcp_token_list(request: Request):
+    user = _mcp_session_user(request)
+    return {"tokens": mcp_auth.list_tokens(user.id)}
+
+
+@app.delete("/api/mcp/tokens/{token_id}")
+def mcp_token_revoke(request: Request, token_id: str):
+    user = _mcp_session_user(request)
+    if not mcp_auth.revoke_token(user.id, token_id):
+        raise HTTPException(404, "No such MCP token")
+    return {"ok": True}
+
+
+@app.get("/api/bot/mcp/status")
+def mcp_status(request: Request):
+    _mcp_auth(request)
+    return {"ok": True, "service": "Unknown Clipper", "release": config.RELEASE,
+            "accounts": config.ACCOUNTS, "health": "ok"}
+
+
+@app.post("/api/bot/mcp/jobs")
+def mcp_add_job(request: Request, body: dict = Body(...)):
+    user = _mcp_user(request)
+    with ctx.as_user(user.id):
+        return create_from_link(body)
+
+
+@app.get("/api/bot/mcp/jobs")
+def mcp_list_jobs(request: Request):
+    user = _mcp_user(request)
+    with ctx.as_user(user.id):
+        return [jobs.public(j) for j in jobs.list_jobs()]
+
+
+@app.get("/api/bot/mcp/jobs/{jid}")
+def mcp_get_job(request: Request, jid: str):
+    user = _mcp_user(request)
+    with ctx.as_user(user.id):
+        return jobs.public(_job_or_404(jid))
+
+
+@app.get("/api/bot/mcp/jobs/{jid}/clips/{cid}/srt")
+def mcp_export_srt(request: Request, jid: str, cid: str):
+    user = _mcp_user(request)
+    with ctx.as_user(user.id):
+        return _clip_export(jid, cid, "srt")
 
 
 def _bot_job_slim(j) -> dict:
@@ -3121,7 +3423,6 @@ def bot_create_job(request: Request, body: dict = Body(...)):
     opts_in = body.get("options") or {}
     with ctx.as_user(l["u"]):
         _need_verified()
-        _need_admin()
         _quota()
         _need_ai()
         _throttle("botjob:" + did, 10, 600)
@@ -3137,13 +3438,20 @@ def bot_create_job(request: Request, body: dict = Body(...)):
                 raise HTTPException(400, f"That {what} has no videos I can clip.")
         with _create_lock:
             _job_slots()
+            free = max(1, config.MAX_ACTIVE_JOBS_PER_USER - jobs.busy_count()) if len(vids) > 1 else 1
+            selected = vids[:free] if len(vids) > 1 else vids
+            if not selected:
+                selected = [{"url": url, "title": url, "duration": 0}]
             if len(vids) > 1:
-                free = max(1, config.MAX_ACTIVE_JOBS_PER_USER - jobs.busy_count())
-                made = [jobs.create({"type": "url", "url": v["url"], "name": v["title"] or v["url"]}, opts_in) for v in vids[:free]]
+                _check_new_source(count=len(selected), durations=[v.get("duration") for v in selected])
+            if len(vids) > 1:
+                made = [_create_job({"type": "url", "url": v["url"], "name": v["title"] or v["url"],
+                                     "duration": v.get("duration") or 0}, opts_in)
+                        for v in selected]
                 return {"jobs": [_bot_job_slim(j) for j in made], "batch": True, "total": len(vids)}
-            one = vids[0] if vids else None
-            job = jobs.create({"type": "url", "url": one["url"] if one else url,
-                               "name": one["title"] if one else url}, opts_in)
+            one = selected[0]
+            job = _create_job({"type": "url", "url": one.get("url") or url,
+                               "name": one.get("title") or url, "duration": one.get("duration") or 0}, opts_in)
     return {"job": _bot_job_slim(job)}
 
 

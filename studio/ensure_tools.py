@@ -133,6 +133,8 @@ def _ensure_warp(sudo) -> bool:
     if not code:
         _log("Could not tell this distro's codename; WARP was not installed.")
         return False
+    if not shutil.which("curl") or not shutil.which("gpg"):
+        _apt(sudo, "install", "-y", "curl", "gnupg")
     keyring = "/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg"
     key = _curl("https://pkg.cloudflareclient.com/pubkey.gpg")
     if key is None or _run([*sudo, "gpg", "--batch", "--yes", "--dearmor", "-o", keyring], input_bytes=key, timeout=120)[0] != 0:
@@ -144,7 +146,7 @@ def _ensure_warp(sudo) -> bool:
         return False
     _apt(sudo, "update", timeout=600)
     _apt(sudo, "install", "-y", "cloudflare-warp")
-    _log(f"Cloudflare WARP installed: {warp_present()}. Downloads use it automatically when YouTube blocks this server.")
+    _log(f"Cloudflare WARP installed: {warp_present()}. Admins can enable or disable it in Admin → Server tools.")
     return warp_present()
 
 

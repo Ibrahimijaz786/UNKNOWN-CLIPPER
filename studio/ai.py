@@ -1,5 +1,6 @@
 """Talking to the AI service. You bring your own key, and choose the service and model in the dashboard
-(the AI page) or in .env. What is saved from the dashboard is kept in ai.json in the data folder and wins.
+(the AI page) or in .env. Dashboard settings are kept in a private per-account vault; the legacy
+ai.json file is used only for server/local scope and intentional server-level work.
 
     UNKNOWN_CLIPPER_AI_PROVIDER   gemini | openai | xai | groq | openrouter | anthropic | ollama | custom
     UNKNOWN_CLIPPER_AI_MODELS     one or more model ids, comma separated, tried in this order
@@ -28,7 +29,7 @@ import threading
 
 import httpx
 
-from . import config
+from . import config, ctx
 
 # name -> (label shown on the pages, address, how it is spoken to, where to get a key, an example model id)
 PROVIDERS = {
@@ -62,36 +63,108 @@ SEE_TOKENS = 3000
 
 # ---------------------------------------------------------------- the settings in use
 _lock = threading.Lock()
-_saved = {"at": None, "data": {}}
+_saved = {}                         # owner -> {"at": mtime, "data": parsed vault}
+_LOCAL_OWNER = "u_local"            # the no-accounts, single-user installation
+
+
+def _owner():
+    """The private-vault owner for this context; None means the legacy server/local vault.
+
+    Web requests and ``ctx.bind`` background jobs already carry a user id.  Keeping the old
+    ``u_local`` owner on the server file preserves the single-user, no-sign-in installation.
+    """
+    uid = ctx.uid_or_none()
+    return None if not uid or uid == _LOCAL_OWNER else uid
+
+
+def _unbound_account() -> bool:
+    """Accounts-on code without a user must not silently inherit the legacy admin vault."""
+    return bool(config.ACCOUNTS and ctx.uid_or_none() is None and not ctx.in_server_scope())
+
+
+def _file_for(owner=None):
+    if owner is None:
+        return config.DATA_DIR / "ai.json"
+    # Never put an account id or other untrusted text in a path.  The hash also
+    # makes the file name safe if an older installation used unusual ids.
+    digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:20]
+    return config.DATA_DIR / f"ai-user-{digest}.json"
 
 
 def _file():
-    return config.DATA_DIR / "ai.json"
+    return _file_for(_owner())
+
+
+def _empty_vault():
+    return {"active": "", "fallbacks": [], "providers": {}}
+
+
+def _migrate_legacy(owner):
+    """Give an existing admin their old server vault once, without sharing it with standard users.
+
+    Earlier versions stored one vault in ``ai.json`` and only admins could edit it.  Copying it to
+    an admin's private file preserves that admin's existing setup.  A standard user never inherits
+    it, and a later edit in either file is independent.
+    """
+    if not owner:
+        return
+    f = _file_for(owner)
+    legacy = config.DATA_DIR / "ai.json"
+    if f.exists() or not legacy.exists() or legacy == f:
+        return
+    try:
+        from . import auth
+        user = auth.get_user(owner)
+        if not user or not user.is_admin:
+            return
+        raw = legacy.read_bytes()
+        if not raw.strip():
+            return
+        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(raw)
+        try:
+            os.chmod(f, 0o600)
+        except OSError:
+            pass
+        _saved.pop(owner, None)
+    except Exception:
+        # If the account database is unavailable, fail closed: do not share the
+        # legacy key with this account.  The next request can try again.
+        return
 
 
 def _from_dashboard() -> dict:
-    """What was saved from the dashboard, read again only when the file changes."""
+    """What was saved for this owner, read again only when their file changes."""
+    if _unbound_account():
+        return {}
+    owner = _owner()
+    _migrate_legacy(owner)
     f = _file()
     try:
         at = f.stat().st_mtime_ns
     except OSError:
         at = 0
-    if _saved["at"] != at:
+    cached = _saved.get(owner)
+    if cached is None or cached["at"] != at:
         try:
             data = json.loads(f.read_text(encoding="utf-8")) if at else {}
         except (OSError, ValueError):
             data = {}
-        _saved.update(at=at, data=data if isinstance(data, dict) else {})
-    return _saved["data"]
+        _saved[owner] = {"at": at, "data": data if isinstance(data, dict) else {}}
+    return _saved[owner]["data"]
 
 
 def _vault() -> dict:
-    """Every saved service: {active, fallbacks, providers: {id: {keys, models, base_url}}}.
+    """Every saved service for this owner: {active, fallbacks, providers}.
 
-    Switching service in the dashboard keeps every other service's keys and models (the old single-slot
-    file lost them), and several keys can be saved per service: calls rotate to the next key when one is
-    refused. The old one-service file shape is read too, so a key saved before the vault existed migrates
-    instead of being lost. With nothing saved, the .env service is the only profile."""
+    Switching service keeps every other service's keys and models, and several keys can be saved
+    per service: calls rotate to the next key when one is refused.  The old one-service file shape
+    is read too.  A signed-in user with no private vault starts empty; only the legacy server/local
+    scope falls back to the ``.env`` service, so one account's key is never inherited by another.
+    With accounts enabled, an unbound call is empty unless it explicitly entered ``ctx.as_server()``.
+    """
+    if _unbound_account():
+        return _empty_vault()
     d = _from_dashboard()
     if isinstance(d.get("providers"), dict):
         provs = {}
@@ -118,31 +191,65 @@ def _vault() -> dict:
             "keys": [str(d["key"])] if str(d.get("key") or "").strip() else [],
             "models": [str(m) for m in (d.get("models") or []) if str(m).strip()],
             "base_url": str(d.get("base_url") or "").rstrip("/")}}}
+    if _owner() is not None:
+        return _empty_vault()
     ep = ALIASES.get(str(config.AI_PROVIDER or "").strip().lower(), str(config.AI_PROVIDER or "").strip().lower())
-    if ep in PROVIDERS:  # nothing saved yet: what .env says
+    if ep in PROVIDERS:  # nothing saved yet in the server/local scope: what .env says
         ek = config.ai_key()
         return {"active": ep, "fallbacks": [], "providers": {ep: {
             "keys": [ek] if ek else [], "models": list(config.AI_MODELS),
             "base_url": (config.AI_BASE_URL or "").rstrip("/")}}}
-    return {"active": "", "fallbacks": [], "providers": {}}
+    return _empty_vault()
 
 
 def _write_vault(v: dict) -> None:
+    if _unbound_account():
+        raise ctx.NoUser("Sign in or enter an explicit server scope before changing AI settings")
+    owner = _owner()
     with _lock:
-        f = _file()
-        tmp = f.with_suffix(".tmp")
+        f = _file_for(owner)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f.name + ".tmp")
         tmp.write_text(json.dumps({"active": v["active"], "fallbacks": v["fallbacks"], "providers": v["providers"]}, indent=1), encoding="utf-8")
         try:
-            os.chmod(tmp, 0o600)        # the keys are only for whoever runs the server
+            os.chmod(tmp, 0o600)        # each vault is private to its owner
         except OSError:
             pass
         tmp.replace(f)
-        _saved["at"] = None
+        _saved.pop(owner, None)
 
 
 def _profile_ok(pid, pr) -> bool:
     """A saved service that can actually be asked: models chosen, an address, and a key (unless it needs none)."""
     return bool(pr and pr.get("models") and (pr.get("base_url") or PROVIDERS[pid][1]) and (pr.get("keys") or pid in NO_KEY))
+
+
+def _profile_keys(pid, pr):
+    """Keys belonging to this profile only; never borrow the active profile's key."""
+    if pr and pr.get("keys"):
+        return list(pr["keys"])
+    if pr is not None and pid in NO_KEY:
+        return [""]
+    return []
+
+
+def redact(text, *extra_secrets) -> str:
+    """Remove every saved key for this owner from text before it is shown or logged.
+
+    Provider responses can echo the authorization value.  The explicit secrets cover a key being tested
+    before it is saved; the vault keys cover fallback providers and older saved keys too.
+    """
+    out = str(text or "")
+    secrets = [str(s) for s in extra_secrets if s is not None and str(s)]
+    try:
+        for profile in _vault()["providers"].values():
+            secrets.extend(str(s) for s in profile.get("keys") or [] if s)
+    except Exception:
+        # Redaction must never hide the original error by causing another failure.
+        pass
+    for secret in sorted(set(secrets), key=len, reverse=True):
+        out = out.replace(secret, "<key>")
+    return out
 
 
 def _chain() -> list:
@@ -301,7 +408,7 @@ def list_models(provider_id=None, address=None, with_key=None) -> list:
     else:
         r = httpx.get(f"{base}/models", headers={"Authorization": f"Bearer {k}"} if k else {}, timeout=20)
     if r.status_code != 200:
-        raise AIError(f"HTTP {r.status_code} {r.text[:200].replace(k or chr(0), '<key>')}")
+        raise AIError(f"HTTP {r.status_code} {redact(r.text[:200], k)}")
     data = r.json()
     if how == "gemini":
         found = []
@@ -426,7 +533,9 @@ def _ask_profile(pid, pr, model, prompt, schema, timeout=60, tries=None):
     probe through another service -- the bug that made one provider's light blame another's model."""
     how = PROVIDERS[pid][2]
     base = pr["base_url"] or PROVIDERS[pid][1]
-    keys = list(pr["keys"]) or [key()]
+    keys = _profile_keys(pid, pr)
+    if not keys:
+        raise ValueError("Save a key for this AI service first.")
     last = None
     for k in keys:
         try:
@@ -469,8 +578,13 @@ def test(provider_id=None, model_id=None) -> dict:
     return {"ok": True, "provider": pid, "model": model, "tokens": sent + wrote, "answer": str(out)[:80]}
 
 
-_status_cache: dict = {}   # provider -> (when, {state, detail}): a page visit must not ask every service again
+_status_cache: dict = {}   # (owner, provider) -> (when, {state, detail}); never share status between accounts
 STATUS_TTL = 90
+
+
+def _status_key(pid: str):
+    # Keep None (the server/local scope) distinct from every account id.
+    return (_owner(), pid)
 
 
 def _status_of(e, pid, model="") -> tuple:
@@ -517,7 +631,8 @@ def provider_status(force: bool = False) -> dict:
             row.update(state="off", detail="No key saved" if not pr["keys"] and pid not in NO_KEY
                        else "No model chosen" if not pr["models"] else "Not set up")
             return row
-        hit = _status_cache.get(pid)
+        cache_key = _status_key(pid)
+        hit = _status_cache.get(cache_key)
         if hit and not force and now - hit[0] < STATUS_TTL:
             row.update(hit[1])
             return row
@@ -530,21 +645,21 @@ def provider_status(force: bool = False) -> dict:
         except Exception as e:  # noqa: BLE001 - the light's whole job is to report this failure plainly
             state, why = _status_of(e, pid, model)
             res = {"state": state, "detail": why}
-        _status_cache[pid] = (now, res)
+        _status_cache[cache_key] = (now, res)
         row.update(res)
         return row
 
     with ThreadPoolExecutor(max_workers=min(6, len(order) or 1)) as ex:
-        rows = list(ex.map(_one, order)) if order else []
+        # ThreadPoolExecutor does not propagate contextvars.  Bind the owner here so status
+        # caches and redaction still belong to the account that requested the probe.
+        rows = list(ex.map(ctx.bind(_one), order)) if order else []
     return {"providers": rows,
             "not_connected": [PROVIDERS[p][0] for p in PROVIDERS if p not in v["providers"]],
             "at": now}
 
 
-def _watch_once() -> None:
-    """One background health pass: re-test every saved service (refreshing the status lights' cache), and
-    if the active service is down (red) while another saved one answers (green), make the answering one
-    active. Amber (busy, rate-limited, timed out) never switches: it may clear by itself."""
+def _watch_user() -> None:
+    """One health pass in the current user's (or the explicit server/local) context."""
     r = provider_status(force=True)
     by = {row["provider"]: row["state"] for row in r["providers"]}
     act = _vault()["active"]
@@ -555,6 +670,30 @@ def _watch_once() -> None:
                 nv["active"] = prof["provider"]
                 _write_vault(nv)
                 break
+
+
+def _watch_once() -> None:
+    """Refresh each account's own saved services without ever sharing a vault.
+
+    With accounts enabled there is no meaningful single server owner: run one pass per enabled account
+    in that account's context.  With accounts off, retain the legacy server/local vault and .env behavior.
+    A database failure fails closed rather than falling back to another account's key.
+    """
+    if not config.ACCOUNTS:
+        _watch_user()
+        return
+    try:
+        from . import auth
+        uids = auth.user_ids()
+    except Exception:
+        return
+    for uid in uids:
+        try:
+            with ctx.as_user(uid):
+                _watch_user()
+        except Exception:
+            # One broken account must not stop the other accounts' health checks.
+            continue
 
 
 def _status_watch() -> None:
@@ -586,7 +725,23 @@ class Unreadable(AIError):
         self.sent, self.wrote = sent, wrote
 
 
-problem = {"text": "", "at": 0.0}       # why the AI last failed, for the dashboard; cleared when it answers again
+problem = {"text": "", "at": 0.0}       # legacy server/local problem, kept for compatibility
+_problems = {}                           # owner -> the same shape, private to that account
+
+
+def _problem_current():
+    if _unbound_account():
+        # Do not write an account-less failure into the legacy server banner.
+        return {"text": "", "at": 0.0}
+    owner = _owner()
+    if owner is None:
+        return problem
+    return _problems.setdefault(owner, {"text": "", "at": 0.0})
+
+
+def problem_info() -> dict:
+    """A copy of the current owner's last AI failure, never another account's."""
+    return dict(_problem_current())
 
 
 class Busy(RuntimeError):
@@ -677,11 +832,11 @@ def note_problem(e):
     import time
     why = explain(e)
     if why:
-        problem.update(text=why, at=time.time())
+        _problem_current().update(text=why, at=time.time())
 
 
 def clear_problem():
-    problem.update(text="", at=0.0)
+    _problem_current().update(text="", at=0.0)
 
 
 def asked_wait(r) -> float | None:
@@ -696,8 +851,8 @@ def asked_wait(r) -> float | None:
     return float(m.group(1)) if m else None
 
 
-def _fail(r, model):
-    text = r.text[:300].replace(key() or "\0", "<key>")
+def _fail(r, model, secret=None):
+    text = redact(r.text[:300], secret)
     limited = r.status_code in (429, 503)
     raise AIError(f"HTTP {r.status_code} {text}", wait=asked_wait(r) if limited else None,
                   daily=limited and bool(re.search(r"PerDay|per day|daily", r.text or "", re.I)))
@@ -779,11 +934,19 @@ def _parse(text):
 
 # ---------------------------------------------------------------- one call
 def _profile_for_model(model: str):
-    """The saved service that has this model chosen, first in the failover order; the first service in
-    the order otherwise (a model asked for by name, e.g. a test of the first model in line)."""
+    """The saved service that has this model chosen, first in the failover order.
+
+    Include incomplete saved profiles in the second pass.  Otherwise a model belonging to a profile with
+    no key could be sent through the active profile's key merely because that profile was not in the chain.
+    """
     for prof in _chain():
         if model in prof["models"]:
             return prof
+    v = _vault()
+    for pid, pr in v["providers"].items():
+        if model in (pr.get("models") or []):
+            return {"provider": pid, "keys": list(pr.get("keys") or []), "models": list(pr.get("models") or []),
+                    "base_url": pr.get("base_url") or PROVIDERS[pid][1]}
     chain = _chain()
     return chain[0] if chain else None
 
@@ -816,8 +979,16 @@ def call(model: str, prompt: str, schema: dict, timeout: float | None = None, te
     how = PROVIDERS.get(pid, ("", "", "openai"))[2] if pid in PROVIDERS else "openai"
     # Use AI_TIMEOUT as default for non-live calls (when timeout is None)
     effective_timeout = timeout if timeout is not None else config.AI_TIMEOUT
-    keys = list(prof["keys"]) if prof and prof["keys"] else [key()]
-    base = prof["base_url"] if prof else base_url()
+    saved_profile = _vault()["providers"].get(pid)
+    keys = _profile_keys(pid, saved_profile)
+    if not keys:
+        raise ValueError(f"Save a key for {pid or 'this AI service'} first.")
+    if prof is not None:
+        base = (saved_profile or prof).get("base_url") or PROVIDERS.get(pid, ("", ""))[1]
+        if not base:
+            raise ValueError(f"Set an address for {pid} first.")
+    else:
+        base = base_url()
     last = None
     for k in keys:
         try:
@@ -844,8 +1015,9 @@ def _env_list(name: str) -> list:
 
 
 def _env_is_current() -> bool:
-    """The extra model settings in .env belong to the service .env names. Once another one is picked in the
-    dashboard, they no longer apply."""
+    """The extra model settings in .env belong to the server/local service, not a private account vault."""
+    if _owner() is not None:
+        return False
     p = str(config.AI_PROVIDER or "").strip().lower()
     return provider() == ALIASES.get(p, p)
 
@@ -1017,7 +1189,7 @@ def _gemini(model, prompt, schema, timeout=None, temperature=0.4, images=None, a
         r = _retry_on_read_timeout(_do_post, use_plain=True, max_retries=TRIES if tries is None else tries)
         used_plain = True
     if r.status_code != 200:
-        _fail(r, model)
+        _fail(r, model, key_override if key_override is not None else key())
     data = r.json()
     u = data.get("usageMetadata", {})
     sent = int(u.get("promptTokenCount") or 0)
@@ -1123,7 +1295,7 @@ def _openai(model, prompt, schema, timeout=None, temperature=0.4, images=None, t
         if gated:
             _local_gate.release()
     if r.status_code != 200:
-        _fail(r, model)
+        _fail(r, model, key_override if key_override is not None else key())
     data = _openai_body(r)
     u = data.get("usage") or {}
     sent, wrote = int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
@@ -1165,7 +1337,7 @@ def _anthropic(model, prompt, schema, timeout=None, temperature=0.4, images=None
         if r.status_code not in (400, 422):
             break
     if r.status_code != 200:
-        _fail(r, model)
+        _fail(r, model, key_override if key_override is not None else key())
     data = r.json()
     text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
     u = data.get("usage") or {}

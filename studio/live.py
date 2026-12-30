@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import (adskip, ai, alerts, auth, brain, capture, config, creators, ctx, facecam, games, hashtags, jobs, load, media,
+from . import (adskip, ai, alerts, auth, brain, capture, clipping, config, creators, ctx, facecam, games, hashtags, jobs, load, media,
                render, review, transcribe, usage)
 
 # ":username!user@host PRIVMSG #channel :the message"
@@ -51,7 +51,7 @@ def _trim_names(users: dict, second: int, kept: int) -> int:
 
 def media_safe(e) -> str:
     from . import safe
-    return safe.friendly(e, 300)
+    return ai.redact(safe.friendly(e, 300))
 
 
 def normalize(url: str) -> str:
@@ -203,6 +203,11 @@ class Session:
         self.verdicts = []
         self.last_trigger = -999.0
         self.started_at = time.time()
+        # The admin's per-account source-duration limit applies to live
+        # recordings too, while the server's built-in safety cap remains the
+        # upper bound for everybody (including admins).
+        _policy_limit = clipping.duration_limit(job.get("user"))
+        self.max_seconds = min(config.MAX_LIVE_HOURS * 3600, _policy_limit) if _policy_limit else config.MAX_LIVE_HOURS * 3600
         self.skipped = 0
         self.last_ai = 0.0
         self.tokens = 0
@@ -925,7 +930,7 @@ class Session:
 
         try:
             if not config.ai_ready():             # said before any pictures are made for nothing
-                raise RuntimeError("The AI is not set up on this server.")
+                raise RuntimeError("The AI is not set up for this account. Add your AI key on the AI page.")
             game = self._game()
             with self.lock:
                 segs, shift = list(self.segments), self.clock_fix
@@ -1230,8 +1235,8 @@ class Session:
             busy = False
             try:
                 if not self.user_stopped and not self.ended:      # a recording cannot run for ever
-                    if time.time() - self.started_at > config.MAX_LIVE_HOURS * 3600:
-                        self.stop(f"Stopped after {config.MAX_LIVE_HOURS:g} hours, the longest one recording can run")
+                    if time.time() - self.started_at > self.max_seconds:
+                        self.stop(f"Stopped after {self.max_seconds / 3600:g} hours, the longest one recording can run")
                 self._scan_segments()
                 busy = self._transcribe_step()
                 if not started and self.samples:
@@ -1489,7 +1494,15 @@ def start_session(creator: dict, url=None) -> dict:
                       creator=creator["id"], kind="live")
     job.update(status="live", stage="Connecting to the stream", lang=lang)
     jobs.save(job)
-    Session(job, creator).start()
+    try:
+        session = Session(job, creator)
+    except clipping.Refused:
+        # The source slot was recorded just before the session was built.  If
+        # the account/policy can no longer be checked, do not leave a recording
+        # or consume the monthly allowance for a job that never started.
+        jobs.delete(job["id"], refund=True)
+        raise
+    session.start()
     return job
 
 

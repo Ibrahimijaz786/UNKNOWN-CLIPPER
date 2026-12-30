@@ -408,7 +408,7 @@ def _post(p):
     clip = next((c for c in job["clips"] if c["id"] == p["clip"]), None) if job else None
     acc = accounts.get(p["account"])
     try:
-        if clip and clip.get("status") in ("queued", "rendering"):
+        if clip and (clip.get("status") in ("queued", "rendering") or clip.get("edit_status") in ("queued", "rendering")):
             # the clip is being made again with new changes: post the new version once it's ready
             p.update(status="scheduled", due_at=time.time() + 30)
             _save()
@@ -417,18 +417,21 @@ def _post(p):
             raise RuntimeError("The clip no longer exists or is not finished.")
         if not acc:
             raise RuntimeError("That account was disconnected.")
-        path = Path(job["dir"]) / "clips" / clip["file"]
+        media_name, _cover = jobs.clip_media(clip)
+        if not media_name:
+            raise RuntimeError("The clip file is missing.")
+        path = Path(job["dir"]) / "clips" / Path(media_name).name
         creator = creators.get(job["creator"]) or dict(creators.DEFAULTS, name="clips")
         title, cap = clip.get("title") or clip.get("hook") or "Clip", _caption(clip, creator)
-        if acc["platform"] == "youtube":
-            with media.warp_session() as wp:   # uploads leave through WARP like downloads: this server's own address is flagged by YouTube
+        with media.warp_session() as wp:   # only the upload operation uses WARP; status/view checks below stay direct
+            if acc["platform"] == "youtube":
                 rid, url = accounts.youtube_upload(acc, path, title, cap + "\n\n#Shorts", clip.get("hashtags", []), creator["privacy"], proxy=wp)
-        elif acc["platform"] == "instagram":
-            rid, url = accounts.instagram_upload(acc, path, f"{title}\n\n{cap}", job["id"])
-        elif acc["platform"] == "tiktok":
-            rid, url = accounts.tiktok_upload(acc, path, f"{title}\n\n{cap}", creator["privacy"])
-        else:
-            raise RuntimeError("That kind of account is no longer supported.")
+            elif acc["platform"] == "instagram":
+                rid, url = accounts.instagram_upload(acc, path, f"{title}\n\n{cap}", job["id"], proxy=wp)
+            elif acc["platform"] == "tiktok":
+                rid, url = accounts.tiktok_upload(acc, path, f"{title}\n\n{cap}", creator["privacy"], proxy=wp)
+            else:
+                raise RuntimeError("That kind of account is no longer supported.")
         if acc["platform"] == "youtube":
             # the file is there, but YouTube still processes it (its link shows "processing" until then): the post
             # stays "posting" and becomes "posted" once YouTube says it's ready to watch (_processing below)
@@ -538,8 +541,7 @@ def check_gone(days=14):
                     ps = [p for p in recent if p["user"] == uid and p["account"] == aid]
                     if not acc:
                         continue
-                    with media.warp_session() as wp:
-                        states = accounts.youtube_states(acc, [p["remote_id"] for p in ps], proxy=wp)
+                    states = accounts.youtube_states(acc, [p["remote_id"] for p in ps])
                     for p in ps:
                         state, why = states.get(p["remote_id"], ("processed", ""))
                         if state in ("deleted", "rejected"):
@@ -573,8 +575,7 @@ def check_processing():
                             p.update(status="failed", processing=False, error="That account was disconnected.")
                             _mirror(p)
                         continue
-                    with media.warp_session() as wp:
-                        states = accounts.youtube_states(acc, [p["remote_id"] for p in ps], proxy=wp)
+                    states = accounts.youtube_states(acc, [p["remote_id"] for p in ps])
                     for p in ps:
                         state, why = states.get(p["remote_id"], ("uploaded", ""))
                         late = time.time() - p.get("uploaded_at", time.time()) > PROCESSING_MAX
@@ -599,8 +600,7 @@ def _stats_for(recent):
     for aid in {p["account"] for p in recent if p["platform"] == "youtube"}:
         acc = accounts.get(aid)
         if acc:
-            with media.warp_session() as wp:
-                views = accounts.youtube_views(acc, [p["remote_id"] for p in recent if p["account"] == aid], proxy=wp)
+            views = accounts.youtube_views(acc, [p["remote_id"] for p in recent if p["account"] == aid])
             for p in recent:
                 if p["account"] == aid and p["remote_id"] in views:
                     p["views"] = views[p["remote_id"]]
@@ -801,7 +801,9 @@ def _row(p, names) -> dict:
     r["at"] = p.get("posted_at") if p["status"] == "posted" and p.get("posted_at") else p["due_at"]
     job = jobs.get(p["job"])
     clip = next((c for c in job["clips"] if c["id"] == p["clip"]), None) if job else None
-    r["cover"] = f"/media/{job['id']}/{clip['cover']}?v={clip.get('version', 0)}" if clip and clip.get("cover") else ""
+    _media_name, cover = jobs.clip_media(clip) if clip else ("", "")
+    r["cover"] = (f"/media/{job['id']}/{cover}?v={clip.get('version', 0)}.{clip.get('edit_version', 0)}"
+                  if clip and cover else "")
     r["clip_ok"] = bool(clip and clip.get("status") == "done")
     return r
 

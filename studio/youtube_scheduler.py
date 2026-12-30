@@ -542,11 +542,15 @@ class YouTubeScheduler:
                 raise RuntimeError("Source job not found")
             
             clip = next((c for c in clip_job["clips"] if c["id"] == job.clip_id), None)
-            if not clip or not clip.get("file"):
+            if not clip or clip.get("status") != "done":
                 raise RuntimeError("Clip file not found")
-
-            file_path = Path(clip["file"])
-            if not file_path.exists():
+            if clip.get("edit_status") in ("queued", "rendering"):
+                raise RuntimeError("Clip edit is still rendering; try again when it is ready")
+            media_name, _cover = jobs.clip_media(clip)
+            if not media_name:
+                raise RuntimeError("Clip file not found")
+            file_path = Path(clip_job["dir"]) / "clips" / Path(media_name).name
+            if not file_path.is_file():
                 raise RuntimeError("Clip file not found")
 
             job.status = "scheduled"
@@ -554,7 +558,7 @@ class YouTubeScheduler:
 
             # Upload
             video_id, video_url = client.upload_video(
-                file_path=Path(clip["file"]),
+                file_path=file_path,
                 title=job.title,
                 description=job.description,
                 tags=job.tags,

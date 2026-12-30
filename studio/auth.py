@@ -167,6 +167,8 @@ def reset_password(token: str, new: str):
     with db.engine.begin() as c:
         c.execute(db.users.update().where(db.users.c.id == uid).values(password_hash=hash_password(new)))
         c.execute(db.sessions.delete().where(db.sessions.c.user_id == uid))   # sign out everywhere
+        c.execute(db.mcp_tokens.update().where(db.mcp_tokens.c.user_id == uid,
+                                               db.mcp_tokens.c.revoked_at.is_(None)).values(revoked_at=time.time()))
     forget(uid)
     mark_verified(uid)          # they proved they can read that inbox
     return get_user(uid)
@@ -234,6 +236,8 @@ def change_password(uid: str, current: str, new: str, keep_token: str = ""):
         c.execute(db.users.update().where(db.users.c.id == uid).values(password_hash=hash_password(new)))
         # sign out everywhere else, so a stolen session dies with the old password
         c.execute(db.sessions.delete().where(db.sessions.c.user_id == uid, db.sessions.c.token_hash != _h(keep_token)))
+        c.execute(db.mcp_tokens.update().where(db.mcp_tokens.c.user_id == uid,
+                                               db.mcp_tokens.c.revoked_at.is_(None)).values(revoked_at=time.time()))
     forget(uid)
 
 
@@ -391,6 +395,8 @@ def google_finish(code: str, state: str):
             # proving ownership of the email, so drop it (and any open sessions): only the Google owner keeps access.
             c.execute(db.users.update().where(db.users.c.id == u.id).values(google_sub=info["sub"], password_hash=None))
             c.execute(db.sessions.delete().where(db.sessions.c.user_id == u.id))
+            c.execute(db.mcp_tokens.update().where(db.mcp_tokens.c.user_id == u.id,
+                                                   db.mcp_tokens.c.revoked_at.is_(None)).values(revoked_at=time.time()))
     if u:
         forget(u.id)
         if u.disabled:

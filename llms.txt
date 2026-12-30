@@ -7,7 +7,8 @@
 - Accepts YouTube, Twitch and Kick links or uploaded video files.
 - Transcribes speech locally, selects moments with an AI chat model, and renders captioned vertical clips with hooks, titles, descriptions and hashtags.
 - Records live streams and can clip highlights while recording continues.
-- Supports creator workspaces, manual editing, scheduled/automatic posting, an optional Discord bot and optional buffered frame/transcript review.
+- Supports creator workspaces, reversible word/phrase Studio cuts with non-destructive raw clips, persisted virality/hook/pacing scores, cut-aware SRT/FCPXML/xmeml exports, scheduled/automatic posting, an optional Discord bot and optional buffered frame/transcript review.
+- Includes an optional standalone `mcp_server/` FastMCP wrapper (`get_status`, `add_clip_job`, `list_jobs`, `get_job`, `export_clip_srt`) with `UNKNOWN_CLIPPER_URL` and per-user `UNKNOWN_CLIPPER_MCP_TOKEN` authentication (legacy linked-Discord bot authentication remains available). Standard/non-admin users create tokens in Settings → MCP access; only their clipper jobs and SRT exports are exposed, never AI provider settings or AI keys. See `mcp_server/README.md`.
 - Supports Roman Urdu and Roman Hindi (Hinglish) captions with preserved word timings, plus Urdu and Hindi script caption fonts. Arabic and Hindi speech are supported with additional speech models; Arabic clips produce English captions by default. Upstream Russian/Cyrillic and Vietnamese caption support is not ported in this fork.
 
 ## AI providers
@@ -34,7 +35,7 @@ ClamAV and Cloudflare WARP are optional and installation is off by default. Set 
 
 ## Technology
 
-Python 3.10+, FastAPI, SQLAlchemy, ffmpeg/ffprobe, yt-dlp, sherpa-onnx, NumPy, OpenCV, Pillow and soundfile. The repository includes a lean Python 3.11 Dockerfile and Compose profiles for the app, Discord bot and optional ClamAV sidecar.
+Python 3.10+, FastAPI, SQLAlchemy, ffmpeg/ffprobe, yt-dlp, sherpa-onnx, NumPy, OpenCV, Pillow and soundfile. The repository includes a lean Python 3.11 Dockerfile and Compose profiles for the app, Discord bot, optional ClamAV sidecar and optional standalone MCP server.
 
 ## Repository
 

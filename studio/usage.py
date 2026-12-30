@@ -1,7 +1,7 @@
 """A record of what the AI was used for: one row per call, with the tokens it took.
 
-Nothing is charged for and nothing is limited here. The AI key belongs to whoever runs this server, and their AI
-service bills them directly; this is only so they (and each user) can see where the tokens went."""
+Nothing is charged for and nothing is limited here. Each signed-in user's AI key belongs to that user, and their AI
+service bills them directly; this records where that user's tokens went."""
 import threading
 import time
 from collections import defaultdict
@@ -60,9 +60,10 @@ def brief() -> dict:
     with db.engine.connect() as c:
         today = c.execute(sa.select(sa.func.count(), sa.func.coalesce(sa.func.sum(_tokens()), 0)).where(
             u.user_id == uid, u.t >= midnight)).first()
+    problem = ai.problem_info()
     out = {"ready": ai.ready(), "provider": ai.label(), "model": (ai.models() or [""])[0],
            "today_calls": int(today[0]), "today_tokens": int(today[1]),
-           "problem": ai.problem["text"] if ai.problem["text"] and now - ai.problem["at"] < 6 * 3600 else ""}
+           "problem": problem["text"] if problem["text"] and now - problem["at"] < 6 * 3600 else ""}
     _brief[uid] = (now, out)
     return dict(out)
 

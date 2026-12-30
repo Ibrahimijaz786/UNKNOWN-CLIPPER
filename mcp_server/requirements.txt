@@ -1,0 +1,2 @@
+# Official Python MCP SDK (includes FastMCP); httpx is not needed by the REST client.
+mcp>=1.9.0,<2.0.0
