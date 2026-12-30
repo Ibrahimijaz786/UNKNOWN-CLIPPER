@@ -3291,17 +3291,13 @@ const WN = [
 const wnList = () => WN.filter(x => !x.post || !postSoon());
 const wnNum = v => String(v || "").split(".").map(x => parseInt(x, 10) || 0);
 const wnCmp = (a, b) => { const A = wnNum(a), B = wnNum(b); for (let i = 0; i < Math.max(A.length, B.length); i++) { const d = (A[i] || 0) - (B[i] || 0); if (d) return d; } return 0; };
-// Only this update's cards in the pop-up: newer than the last version this visitor saw
-// (a fresh visitor gets this version's cards only — never the whole history from the start).
+// Only THIS release's cards in the pop-up; the caller titles it with WN_VER and shows it once
+// per release (its wn_seen check). It used to return every card newer than the visitor's
+// last-seen version, so anyone returning after several releases got the oldest backlog
+// (e.g. the 1.2 cards) replayed under the newest title.
 function wnPopupList(force) {
   const pool = wnList().filter(x => wnCmp(x.v || "1.0", WN_VER) <= 0);
-  const thisVer = pool.filter(x => (x.v || "1.0") === WN_VER);
-  if (force) return thisVer;
-  let seen = null;
-  try { seen = localStorage.getItem("wn_seen"); } catch {}
-  if (!seen) return thisVer;
-  const delta = pool.filter(x => wnCmp(x.v || "1.0", seen) > 0);
-  return delta.length ? delta : thisVer;
+  return pool.filter(x => (x.v || "1.0") === WN_VER);
 }
 const WN_ART = {
   styles: `<div class="wa-phones"><i class="wa-ph"><b class="wa-cap a">THIS IS</b></i><i class="wa-ph mid"><b class="wa-hook">BIG MOMENT</b><b class="wa-cap b">INSANE</b></i><i class="wa-ph"><b class="wa-cap c">no way</b></i></div>`,
@@ -3407,8 +3403,8 @@ function whatsNewOnce(force, after) {   // the pop-up, once per release; `after`
 // a page opened before an update: say a new version is out, once, and reload onto it
 function checkRelease() {
   const r = S.status?.release; if (!r || r === WN_VER || S.relTold === r) return;
+  const d = $("#formdlg"); if (d.open) return;   // another pop-up is up: stay quiet now, the 15s tick retries
   S.relTold = r;
-  const d = $("#formdlg"); if (d.open) return;
   d.innerHTML = `<form method="dialog" class="dlg wn-dlg wn-new"><div class="wn-hero"><span class="wn-k">${ic("bolt")}Update ready</span><h2>A new version of Unknown Clipper is out</h2>
       <p>Refresh to get it. Recordings and videos keep going while you do.</p></div>
     <div class="dlg-foot wn-foot"><button class="btn ghost" value="later">Later</button><button class="btn primary" value="go" autofocus>Refresh now</button></div></form>`;
