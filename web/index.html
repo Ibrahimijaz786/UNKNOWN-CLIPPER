@@ -3103,7 +3103,8 @@ function drawShell() {  const nav = (v, icon, label, extra = "") => `<button cla
   const done = S.status.updated;
   let doneSeen = "";
   try { doneSeen = localStorage.getItem("unknown-clipper_updated_seen") || ""; } catch {}
-  const upBar = done && done.version !== doneSeen ? `<div class="vb ok" role="status">${ic("check")}<span><b>Unknown Clipper is updated</b> to the latest version (${esc(done.version)}).</span><button class="btn sm primary" data-act="updseen">Got it</button></div>`
+  // Update banners and their Admin link are admin-only, even if stale status data is present.
+  const upBar = !me?.is_admin ? "" : done && done.version !== doneSeen ? `<div class="vb ok" role="status">${ic("check")}<span><b>Unknown Clipper is updated</b> to the latest version (${esc(done.version)}).</span><button class="btn sm primary" data-act="updseen">Got it</button></div>`
     : up && up.latest !== upSeen ? `<div class="vb" role="status">${ic("up")}<span>${up.restart ? "<b>The new version is downloaded.</b> Open Admin → Updates to restart or review it." : `A new version of Unknown Clipper is out${up.behind ? `: <b>${up.behind} update${up.behind === 1 ? "" : "s"}</b> since yours` : ""}.`}</span>
     <button class="btn sm primary" data-act="updateadmin">Admin → Updates</button><button class="btn sm ghost" data-act="updlater" aria-label="Hide until the next version">Later</button></div>` : "";
   const toolBar = S.status.no_ffmpeg ? `<div class="vb" role="alert">${ic("warn")}<span><b>Unknown Clipper can't make clips yet: ffmpeg isn't installed on this computer.</b> Open a terminal, run <code>winget install Gyan.FFmpeg</code> (Mac: <code>brew install ffmpeg</code>, Linux: <code>sudo apt install ffmpeg</code>), then close Unknown Clipper and start it again.</span></div>` : "";

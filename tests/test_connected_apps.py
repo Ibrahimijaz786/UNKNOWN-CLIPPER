@@ -73,6 +73,11 @@ class ConnectedAppTests(unittest.TestCase):
         self.assertEqual(result["url"], "https://example.test/oauth")
         self.assertTrue(result["ready"])
 
+    def test_top_update_banner_is_explicitly_admin_only(self):
+        index = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('const upBar = !me?.is_admin ? "" :', index)
+        self.assertIn('data-act="updateadmin"', index)
+
     def test_normal_settings_have_connect_but_no_app_admin_controls(self):
         index = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
         start = index.index('    if (tab === "apps") {')
