@@ -303,5 +303,49 @@ class LastUpstreamCheckTests(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertIsNone(found["behind"])      # GitHub cannot compare against a local-only commit
 
+class CheckHonestyTests(unittest.TestCase):
+    """The Updates page must not claim 'up to date' on no evidence: when GitHub cannot be asked, state() says so,
+    and when GitHub was asked, the page can show the latest commit it saw."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="uc-checkhonesty-test-")
+        self.addCleanup(self.tmp.cleanup)
+        self.data = Path(self.tmp.name)
+        self.here = "a" * 40
+        self.patches = [
+            mock.patch.object(config, "DATA_DIR", self.data),
+            mock.patch.object(updates, "ON", True),
+            mock.patch.object(updates, "RUNNING", self.here),
+            mock.patch.object(updates, "current", return_value=self.here),
+            mock.patch.object(updates, "_state", {"checked": 0.0, "result": None, "seen": "", "notes": None}),
+            mock.patch.object(updates, "_inst", {"doing": "", "error": "", "failed": "", "restart": False, "note": "", "uptodate": False}),
+        ]
+        for p in self.patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_unreachable_github_is_reported_not_up_to_date(self):
+        with mock.patch.object(updates, "newest", return_value=""):
+            self.assertIsNone(updates.check(force=True))
+        st = updates.state()
+        self.assertTrue(st["tried"])
+        self.assertFalse(st["reachable"])
+        self.assertEqual(st["latest_known"], "")
+
+    def test_failed_request_is_reported(self):
+        with mock.patch.object(updates, "newest", side_effect=RuntimeError("offline")):
+            self.assertIsNone(updates.check(force=True))
+        st = updates.state()
+        self.assertTrue(st["tried"])
+        self.assertFalse(st["reachable"])
+
+    def test_asked_and_equal_shows_the_latest_commit_seen(self):
+        with mock.patch.object(updates, "newest", return_value=self.here):
+            self.assertIsNone(updates.check(force=True))
+        st = updates.state()
+        self.assertTrue(st["reachable"])
+        self.assertEqual(st["latest_known"], self.here[:7])
+
+
 if __name__ == "__main__":
     unittest.main()

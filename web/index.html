@@ -3250,7 +3250,7 @@ document.addEventListener("keydown", e => {      // the suggestion rows are not 
 /* ---------------------------------------------------------------- What's new
    The updates of this release: a card above the Home heading, the Updates page with all of them, and a pop-up shown
    once per release. Plain and formal. */
-const WN_VER = "1.4";                 // the same string as config.RELEASE on the server
+const WN_VER = "1.4.1";               // the same string as config.RELEASE on the server
 const WN_TITLE = "Welcome to Unknown Clipper";
 // post: only shown to people who can post from Unknown Clipper yet
 const WN = [
@@ -3281,6 +3281,8 @@ const WN = [
   {ic: "sliders", v: "1.4", t: "Auto style: the AI picks the look", tag: "New", d: "Choose Auto instead of a style when you start a video: the AI looks at a picture of the video — frames across it, or its thumbnail — and picks the ready-made look that suits it. Every clip of the video gets the same look, and if anything goes wrong the usual look is used."},
   {ic: "radio", v: "1.4", t: "Music under your clips", tag: "New", d: "In the Studio you can now put a song under any clip: upload your own, or pick from the built-in library of free-to-use tracks, then set its volume, how much the clip's own sound is turned down while it plays, where in the song it starts, and its fades. Re-render to hear it."},
   {ic: "chat", v: "1.4", t: "Russian speech and Vietnamese captions", tag: "New", d: "Clip videos spoken in Russian with a dedicated speech model, captions in Cyrillic; caption clips in Vietnamese with its proper letters; and Russian or Vietnamese chosen as the caption language for any video."},
+  {ic: "radio", v: "1.4.1", t: "YouTube cookies save themselves", tag: "New", d: "In Settings, pasting your YouTube cookies or loading the file now saves them straight away, with \u201cSaved N cookies\u201d shown right under the box \u2014 no separate Save click, and no hunting for a button below the fold."},
+  {ic: "bolt", v: "1.4.1", t: "Follow, Auto style and Studio fixes", tag: "New", d: "Setting up Discover Follow no longer crashes. A song you put under a clip in the Studio now survives edits made by the word, and Auto style waits for a real picture of the video before choosing which look suits it."},
 ];
 const wnList = () => WN.filter(x => !x.post || !postSoon());
 const wnNum = v => String(v || "").split(".").map(x => parseInt(x, 10) || 0);

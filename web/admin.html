@@ -544,14 +544,16 @@ function drawUpdates() {
   const state = u.error ? `<span class="pill bad">Update failed</span>`
     : u.doing ? `<span class="pill warn">${esc(u.doing)}…</span>`
     : u.restart ? `<span class="pill ok">Restart complete</span>`
-    : found ? `<span class="pill warn">Update available</span>` : `<span class="pill ok">Up to date</span>`;
+    : found ? `<span class="pill warn">Update available</span>`
+    : u.tried && !u.reachable ? `<span class="pill warn">Couldn't check GitHub</span>` : `<span class="pill ok">Up to date</span>`;
   return `<section class="card">
     <div class="card-head"><div><h2>Unknown Clipper updates</h2><p class="sub">Check GitHub, install a new version, or let Unknown Clipper install it while the server is idle. Your settings, keys, videos and clips are kept.</p></div>${state}</div>
     <div class="facts">
       <div><b>${esc(u.version || "unknown")}</b><span>This version</span></div>
-      <div><b>${esc(found?.latest || "—")}</b><span>Latest commit</span></div>
-      <div><b>${esc(found ? (found.behind ?? "—") : "0")}</b><span>Commits behind</span></div>
+      <div><b>${esc(found?.latest || u.latest_known || "—")}</b><span>Latest commit</span></div>
+      <div><b>${esc(found ? (found.behind ?? "—") : (u.tried && !u.reachable ? "—" : "0"))}</b><span>Commits behind</span></div>
     </div>
+    ${!found && u.tried && !u.reachable ? `<p class="help" style="margin-top:12px">Unknown Clipper couldn't reach GitHub to check for a newer version, so it cannot say whether this copy is up to date. It tries again every minute. If this keeps happening, update by hand with <code>git pull</code> in the Unknown Clipper folder, then restart it.</p>` : ""}
     ${found ? `<div style="margin-top:18px"><h3>What’s new</h3>${notes ? `<ul class="help" style="padding-left:20px">${notes}</ul>` : `<p class="help">The release notes are temporarily unavailable; the update can still be installed.</p>`}<a class="lnk" href="${esc(found.url)}" target="_blank" rel="noopener">See every change on GitHub</a></div>` : ""}
     ${u.error ? `<div class="note" style="margin-top:16px"><b>Update failed:</b> ${esc(u.error)}<br>The previous version was kept when the update could be rolled back.</div>` : ""}
     ${S.updateError ? `<div class="note" style="margin-top:16px">${esc(S.updateError)}</div>` : ""}

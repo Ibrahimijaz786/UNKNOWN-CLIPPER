@@ -33,7 +33,7 @@ BRANCH = (config.env("UNKNOWN_CLIPPER_UPDATE_BRANCH") or "main").strip()
 ON = config.env("UNKNOWN_CLIPPER_UPDATE_CHECK", "1") != "0" and bool(re.fullmatch(r"[\w.\-]+/[\w.\-]+", REPO))
 EVERY = 60
 UA = {"User-Agent": "Unknown Clipper-update-check"}
-_state = {"checked": 0.0, "result": None, "seen": "", "notes": None}
+_state = {"checked": 0.0, "result": None, "seen": "", "notes": None, "top": "", "reachable": False, "tried": False}
 _lock = threading.Lock()
 _started = False
 
@@ -106,8 +106,14 @@ def check(force: bool = False):
         try:
             top = newest() if here else ""
         except Exception:  # noqa: BLE001 - offline: what was known stays, and it is asked again in a minute
+            _state.update(tried=True, reachable=False)
             return _state["result"]
-        if not top or top == here:
+        _state["tried"] = True
+        if not top:
+            _state["reachable"] = False   # GitHub could not be asked: keep what was known, and say so (see state())
+            return _state["result"]
+        _state.update(reachable=True, top=top)
+        if top == here:
             _state.update(result=None, seen=top)
             return None
         if top == _last_upstream():
@@ -303,7 +309,11 @@ def state() -> dict:
     return {"can": ok, "why": why, "auto": auto_on(), "doing": _inst["doing"], "error": _inst["error"],
             "restart": _inst["restart"], "note": note, "uptodate": bool(_inst.get("uptodate")),
             "percent": next((n for start, n in STEPS if _inst["doing"].startswith(start)), 0),
-            "version": display_version()}
+            "version": display_version(),
+            # What the last look actually established, so the page never claims "up to date" on no evidence:
+            # tried/reachable say whether GitHub could be asked at all, latest_known is the newest commit it saw.
+            "latest_known": str(_state.get("top") or "")[:7], "reachable": bool(_state.get("reachable")),
+            "tried": bool(_state.get("tried"))}
 
 
 def _starts_ok():
