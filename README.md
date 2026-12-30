@@ -77,11 +77,14 @@ The bot reaches the app at `http://app:8765` by default; set `UNKNOWN_CLIPPER_UR
 - **Layouts and editing.** Choose ready-made styles or a custom style, fill the screen, split two people, use gameplay with facecam, or follow the speaker. Trim clips, mark a part to clip yourself, cut words or phrases in the Studio with reversible strike-through edits, and export the result without overwriting the raw clip.
 - **Virality and exports.** Persisted AI virality, hook and pacing scores include a short reason and safe defaults for older models. Download cut-aware SRT captions, Resolve/Final Cut FCPXML, or Premiere/Final Cut Pro 7 xmeml XML from a clip card or the Studio.
 - **Live clipping.** Record a stream into a rolling buffer and clip highlights while it runs, using the transcript, loudness and chat activity. You can also pause AI clipping while recording continues.
-- **Languages and captions.** English is the default speech language. Arabic and Hindi speech are supported with additional speech models. Captions can be translated, including Roman Urdu and Roman Hindi (Hinglish); Urdu and Hindi script caption fonts are bundled. Arabic speech currently produces English captions by default.
+- **Languages and captions.** English is the default speech language. Arabic and Hindi speech are supported with additional speech models. Captions can be translated into Urdu script, Roman Urdu/Hinglish, Roman Hindi and the other listed languages, with word timings preserved; Urdu and Hindi script caption fonts are bundled. **Native Urdu speech recognition is not currently included**: the speech models are English, Arabic and Hindi. Arabic speech currently produces English captions by default.
 - **Workspaces and posting.** Keep channels, clip settings, posting rules and an activity log per creator. Connect your YouTube, Instagram and TikTok accounts to post by hand, on a schedule, or automatically as clips are made, with spacing and daily caps; admins configure the server’s developer apps in **Admin → Connected apps**.
 - **Discord bot.** The `bot/` folder provides `/status`, `/addjob`, account linking, `/myjobs`, `/errors`, `/ping`, `/help`, and optional admin alerts.
 - **Buffered quality review (optional).** Off by default. For a streamer under **How the AI decides**, Unknown Clipper can wait for a batch of 10–15 minutes, review frames and transcript together, and make at most one clip only when two checks approve it. It needs a vision-capable AI model; frames are still images, so quick or quiet moments can be missed.
-- **Your own AI, with a multi-key vault.** Keep several keys per provider and several providers at once. Unknown Clipper tests models, remembers which ones work, and switches to the next working provider when one goes down. Switching providers never erases the other saved keys.
+- **Your own AI, with a multi-key vault.** Keep several keys per provider and several providers at once. Unknown Clipper tests models, remembers which ones work, and switches to the next working provider when one goes down. Switching providers never erases the other saved keys. Local Ollama, LM Studio and custom OpenAI-compatible endpoints can select moments and write clip text without an API key; hosted providers remain optional.
+- **Custom clip-selection guidance.** Creator and campaign **What to look for** settings, and the API's `options.focus` field (up to 300 characters), tell the AI which moments to prefer. This is clip-selection guidance, not an unrestricted prompt editor: it does not override the clipping rules or the required output format.
+- **Local hardware acceleration.** Speech recognition can use CUDA through the optional ASR worker, and rendering tries Intel Quick Sync (QSV) before falling back to x264 when supported. These are optional hardware paths, not a guarantee that every AI call or processing step uses a GPU.
+- **No automatic watermark.** The renderer does not add an Unknown Clipper watermark by default. Campaign logos and overlay text are optional, user-added branding rather than an automatic watermark.
 - **No sign-in on your own computer.** The default dashboard opens directly. On a shared server, enable accounts for email/Google sign-in and an admin dashboard.
 
 ## Unknown Clipper vs PeakCut
@@ -160,6 +163,10 @@ What is saved in the dashboard wins over `.env`. `UNKNOWN_CLIPPER_AI_MODELS` use
 
 You pay the AI provider directly for what you use. The AI page shows requests and tokens by video and purpose. Speech-to-text runs on your own machine; the separate optional AI audio-listening pass, when enabled, sends the selected clip's audio to a Gemini-compatible service.
 
+### Local GPU acceleration
+
+CUDA speech recognition is available through `UNKNOWN_CLIPPER_ASR_PROVIDER=cuda` on a compatible GPU machine, or through the optional `studio.asr_worker` service with `UNKNOWN_CLIPPER_ASR_URL` on the main server. Rendering also tries Intel Quick Sync (`h264_qsv`) when supported and falls back to x264 if QSV cannot be used. GPU acceleration is therefore available for speech and rendering paths, but it is not universal: hosted AI calls still use the provider, and CPU fallback remains available.
+
 ### How multi-key AI failover works
 
 1. Add one or more keys for a provider. Adding a key never replaces the provider's other keys or another provider's saved configuration.
@@ -167,11 +174,17 @@ You pay the AI provider directly for what you use. The AI page shows requests an
 3. The active provider is tried first, followed by saved fallback providers and other usable saved providers. If one goes down, calls move to the next working provider.
 4. Saving a different provider or key in the dashboard preserves the rest of the vault. Only proven models are shown as usable; an untested model is not presented as a guarantee.
 
+## Self-hosted processing and limits
+
+You can run Unknown Clipper without a hosted SaaS plan, but **self-hosted processing is not automatically unlimited**. The default active-job cap is five videos per user (`UNKNOWN_CLIPPER_MAX_JOBS_PER_USER=5`; setting it to `0` removes that explicit cap), and CPU, memory, disk and live-render limits still apply.
+
+With accounts enabled, the default non-admin clipping policy is **three source videos per calendar month and a one-hour source-duration limit**. Admins are exempt from those two non-admin limits, and an administrator can change the policy; the no-accounts/local-owner mode is also admin. Zero policy limits can be configured deliberately for unlimited source count or duration. These application policies are separate from machine resource limits.
+
 ## Videos in Arabic and caption languages
 
 Unknown Clipper hears English by default. To clip Arabic speech, add the Arabic speech model once in **Settings → Speech models** (about 107 MB), or choose Arabic under Options when adding a video and Unknown Clipper offers to download it. Set a creator's language on their Setup page so live recordings use it too. It understands Modern Standard Arabic and everyday dialects, and the AI turns English words mixed into Arabic speech back into English. Captions on Arabic clips are English by default.
 
-Roman Urdu and Roman Hindi (Hinglish) captions preserve the spoken words and their timings instead of translating them into English. Urdu and Hindi script captions, plus translations into the other caption languages listed in the app, are also supported. Arabic is not currently one of the Arabic-script caption output choices; it is handled through speech recognition and English captions.
+Roman Urdu and Roman Hindi (Hinglish) captions preserve the spoken words and their timings instead of translating them into English. Urdu and Hindi script captions, plus translations into the other caption languages listed in the app, are also supported. **Urdu-script captions do not mean native Urdu speech recognition**: the current speech-model list contains English, Arabic and Hindi only. Arabic is not currently one of the Arabic-script caption output choices; it is handled through speech recognition and English captions.
 
 ## Settings
 
@@ -237,7 +250,7 @@ The Studio offers SRT, FCPXML and xmeml downloads; clip cards also link to SRT a
 
 ## Optional MCP server
 
-`mcp_server/` is a separate, optional FastMCP/official Python SDK stdio server with `get_status`, `add_clip_job`, `list_jobs`, `get_job`, and `export_clip_srt` REST wrappers. `get_status` reports the token owner's active queue and public provider ids/labels/readiness; `add_clip_job` accepts a URL plus optional `instructions`, `language`, `caption_language` and `clip_count` (advanced `options` remain available). `list_jobs` and `get_job` return finished clips sorted by virality score. Each signed-in user, including a standard/non-admin user, can create a token under **Settings → MCP access**. Copy the raw token once; the app stores only its SHA-256 hash and shows metadata, never the raw token again. Configure the client with `UNKNOWN_CLIPPER_URL` and `UNKNOWN_CLIPPER_MCP_TOKEN`; the existing Discord bot token remains an alternative for a linked account. MCP access is limited to status and clipper-job operations (create/list/get jobs and SRT export); provider settings, models, addresses, keys and key management are never exposed. Revoking a token, changing the password, or disabling the account stops its access. See [mcp_server/README.md](mcp_server/README.md) for client configuration and a Cloudflare Quick Tunnel note. The opt-in Compose profile is `mcp`; it is not part of the default containers.
+`mcp_server/` is a separate, optional FastMCP/official Python SDK stdio server with `get_status`, `add_clip_job`, `list_jobs`, `get_job`, and `export_clip_srt` REST wrappers. `get_status` reports the token owner's active queue and public provider ids/labels/readiness; `add_clip_job` accepts a URL plus an optional `options` object (for example `max_clips`, `lang`, `cap_lang` and `focus`; `focus` supplies clip-selection guidance). `list_jobs` and `get_job` return finished clips sorted by virality score. Each signed-in user, including a standard/non-admin user, can create a token under **Settings → MCP access**. Copy the raw token once; the app stores only its SHA-256 hash and shows metadata, never the raw token again. Configure the client with `UNKNOWN_CLIPPER_URL` and `UNKNOWN_CLIPPER_MCP_TOKEN`; the existing Discord bot token remains an alternative for a linked account. MCP access is limited to status and clipper-job operations (create/list/get jobs and SRT export); provider settings, models, addresses, keys and key management are never exposed. Revoking a token, changing the password, or disabling the account stops its access. See [mcp_server/README.md](mcp_server/README.md) for client configuration and a Cloudflare Quick Tunnel note. The opt-in Compose profile is `mcp`; it is not part of the default containers.
 
 ### Run `mcp_server/`
 
@@ -335,7 +348,7 @@ Prefer the terminal? Run `git pull && pip install -r requirements.txt` in the Un
 
 ## How it behaves under load
 
-The page asks the server one small question every few seconds. When nothing has changed, the answer comes straight from memory. Each person's videos wait in their own line and the lines take turns, so one person cannot hold everyone up. The server measures its own processor, memory and disk every second; extra work starts only while there is room, waits briefly when it is nearly full, and continues when it frees up. There are no limits on upload size, video length, recordings, creators or storage unless you set them in `.env`. Request sizes are always capped, so junk cannot fill the memory, and uploads are checked as described above.
+The page asks the server one small question every few seconds. When nothing has changed, the answer comes straight from memory. Each person's videos wait in their own line and the lines take turns, so one person cannot hold everyone up. The server measures its own processor, memory and disk every second; extra work starts only while there is room, waits briefly when it is nearly full, and continues when it frees up. The default active-job cap is five videos per user (`UNKNOWN_CLIPPER_MAX_JOBS_PER_USER=5`; `0` removes that explicit cap). Upload-size, video-length, recording-length, creator-count and storage environment caps are unlimited unless you set them in `.env`, but the separate non-admin source policy described above and machine resource limits still apply. Request sizes are always capped, so junk cannot fill the memory, and uploads are checked as described above.
 
 ## Security
 
@@ -359,7 +372,7 @@ Unknown Clipper is a PeakCut fork with Unknown Clipper naming and environment va
 
 ### Does Unknown Clipper support Roman Urdu, Roman Hindi, and Arabic captions?
 
-It supports **Roman Urdu and Roman Hindi (Hinglish)** captions with word timings preserved. It supports **Arabic speech**, but Arabic clips currently produce **English captions by default**, not Arabic-script captions. Urdu and Hindi script caption options are also available.
+It supports **Roman Urdu and Roman Hindi (Hinglish)** captions with word timings preserved, plus **Urdu-script** and Hindi-script caption options. It does **not** currently include a native Urdu speech-recognition model; the speech models are English, Arabic and Hindi. It supports **Arabic speech**, but Arabic clips currently produce **English captions by default**, not Arabic-script captions.
 
 ### How does multi-key AI failover work?
 

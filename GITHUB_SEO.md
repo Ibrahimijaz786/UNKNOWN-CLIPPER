@@ -15,6 +15,9 @@ https://unknownclipping.dpdns.org
 - **Admin-only posting-app controls:** **Set up** and **Test** now live in **Admin → Connected apps**. Normal users see **Connect** and their connected accounts in **Settings → Connected apps**, with their own **Disconnect** action; server setup and test controls are not shown to them.
 - **YouTube JSON and TXT cookies:** **Settings → YouTube cookies** accepts extractor JSON arrays or `{"cookies":[...]}` objects and Netscape `cookies.txt`. JSON is converted privately to the per-user Netscape file used by yt-dlp; TXT support remains, and saved cookies stay private and take precedence over the server-wide fallback.
 - **PeakCut-style workflows:** Unknown Clipper also supports cut-aware XML exports for Premiere Pro/DaVinci Resolve (import the export into your editor), hands-free scheduled/automatic posting to connected YouTube, Instagram and TikTok accounts, and live rolling-buffer clipping.
+- **Local AI and clip controls:** local Ollama, LM Studio and custom OpenAI-compatible endpoints can run without an API key; multiple hosted/local providers and failover are supported. Creator/campaign **What to look for** settings and API `options.focus` provide custom clip-selection guidance, not an unrestricted prompt editor.
+- **Multilingual, hardware and output details:** Urdu-script and Roman Urdu/Hinglish captions are supported, but native Urdu speech recognition is not (English, Arabic and Hindi speech models are available). Optional CUDA speech recognition and Intel Quick Sync rendering with x264 fallback are available; GPU use is not universal. The renderer adds no automatic Unknown Clipper watermark, while optional campaign branding can be added.
+- **Self-hosted limits:** processing is not automatically unlimited. The default active-job cap is five videos per user, with CPU/memory/disk/live-render limits; with accounts enabled, non-admin defaults are three source videos per calendar month and a one-hour source duration, while admins and the no-accounts/local-owner mode are exempt from those two non-admin policy limits.
 
 ## Recommended GitHub topics
 
@@ -32,9 +35,9 @@ Add or remove topics to match the repository's actual feature set; do not add to
 
 I built Unknown Clipper, a free and open-source PeakCut fork for turning long YouTube, Twitch and Kick videos or live streams into captioned 9:16 clips.
 
-It includes a multi-key AI provider vault with automatic failover, Roman Urdu/Roman Hindi caption support, Arabic speech recognition, an optional Discord bot, and a lean Dockerfile with Compose profiles for the app, bot and optional ClamAV sidecar.
+It includes a multi-key AI provider vault with automatic failover, Urdu-script and Roman Urdu/Hinglish caption support (native Urdu speech recognition is not included), Arabic and Hindi speech recognition, custom clip-selection guidance, optional CUDA/QSV hardware paths, no automatic watermark, an optional Discord bot, and a lean Dockerfile with Compose profiles for the app, bot and optional ClamAV sidecar.
 
-Hosted AI providers need your own API key. Ollama, LM Studio and custom OpenAI-compatible endpoints can run without one. There is no loudness-only fallback: without a working AI provider, clips are not made.
+Hosted AI providers need your own API key. Ollama, LM Studio and custom OpenAI-compatible endpoints can run without one. There is no loudness-only fallback: without a working AI provider, clips are not made. Self-hosted processing still has active-job/resource limits and configurable account policies; it is not automatically unlimited.
 
 Repository: https://github.com/Ibrahimijaz786/UNKNOWN-CLIPPER
 
@@ -42,7 +45,7 @@ ClamAV and Cloudflare WARP are optional and off by default. Please follow the su
 
 ## AlternativeTo listing blurb
 
-Unknown Clipper is a free, open-source, self-hosted alternative to hosted AI clipping tools. Paste a YouTube, Twitch or Kick link or upload a video to generate captioned vertical clips with AI-selected moments, hooks and metadata. It supports multiple AI keys and automatic provider failover, Roman Urdu and Roman Hindi captions, Arabic speech recognition, live-stream clipping and an optional Discord bot. Run it with Python/ffmpeg or Docker Compose. Hosted AI providers require your own API key; local Ollama, LM Studio and custom endpoints can be used without one. ClamAV and Cloudflare WARP are optional, not required.
+Unknown Clipper is a free, open-source, self-hosted alternative to hosted AI clipping tools. Paste a YouTube, Twitch or Kick link or upload a video to generate captioned vertical clips with AI-selected moments, hooks and metadata. It supports multiple AI keys and automatic provider failover, Urdu-script and Roman Urdu/Hinglish captions (native Urdu speech recognition is not included), Arabic and Hindi speech recognition, custom clip-selection guidance, optional CUDA/QSV hardware paths, no automatic watermark, live-stream clipping and an optional Discord bot. Run it with Python/ffmpeg or Docker Compose. Hosted AI providers require your own API key; local Ollama, LM Studio and custom endpoints can be used without one. Self-hosted processing still has configurable limits. ClamAV and Cloudflare WARP are optional, not required.
 
 ## Manual publishing steps
 

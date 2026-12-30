@@ -12,7 +12,11 @@
 - **AI Virality / Hook / Pacing Scoring:** persisted integer scores from 0–100, a crisp reason, legacy defaults, clip-card breakdowns and virality sorting.
 - **SRT / XML / FCPXML exports:** cut-aware SRT, Premiere xmeml XML and Resolve/Final Cut FCPXML with realigned timestamps and sanitized attachment/media filenames.
 - **MCP server (`mcp_server/`):** optional standalone FastMCP wrapper with `get_status`, `add_clip_job`, `list_jobs`, `get_job` and `export_clip_srt`; configure `UNKNOWN_CLIPPER_URL` and per-user `UNKNOWN_CLIPPER_MCP_TOKEN` (linked-Discord bot auth remains available). It exposes only owner-scoped clipper jobs/status and SRT exports, never AI keys or provider settings. See `mcp_server/README.md`.
-- Supports Roman Urdu and Roman Hindi (Hinglish) captions with preserved word timings, plus Urdu and Hindi script caption fonts. Arabic and Hindi speech are supported with additional speech models; Arabic clips produce English captions by default. Upstream Russian/Cyrillic and Vietnamese caption support is not ported in this fork.
+- Supports Urdu-script, Roman Urdu/Hinglish and Roman Hindi captions with preserved word timings, plus Urdu and Hindi script caption fonts. Arabic and Hindi speech are supported with additional speech models; Arabic clips produce English captions by default. **Native Urdu speech recognition is not included**: the available speech models are English, Arabic and Hindi. Upstream Russian/Cyrillic and Vietnamese caption support is not ported in this fork.
+- **Local AI and multiple providers:** hosted providers plus local Ollama, LM Studio and custom OpenAI-compatible endpoints, with multi-key failover. Local AI can select moments and write clip text without an API key; hosted providers remain optional, and the optional Gemini audio-listening pass can send selected clip audio to Gemini.
+- **Custom clip-selection guidance:** creator/campaign **What to look for** settings and the API `options.focus` field (up to 300 characters) steer moment preference. This is not an unrestricted prompt editor and cannot override clipping rules or the required output format.
+- **Local hardware acceleration:** optional CUDA speech recognition (local or through a separate ASR worker) and Intel Quick Sync rendering with x264 fallback. Not every AI or processing step is GPU-accelerated.
+- **No automatic watermark:** the renderer does not add an Unknown Clipper watermark by default; optional campaign logos and overlay text are user-added branding.
 
 ## PeakCut-style workflows
 
@@ -32,6 +36,10 @@ Hosted providers include Gemini, OpenAI, Grok/xAI, Groq, OpenRouter, Claude/Anth
 
 Hosted providers require a working API key. Ollama, LM Studio and a properly configured custom endpoint can run without an API key. Token Harbor, NVIDIA NIM and OpenRouter are examples of providers where you can add your own key; pricing and free tiers depend on the provider.
 
+## Self-hosted processing limits
+
+Self-hosted processing is not automatically unlimited. The default active-job cap is five videos per user (`UNKNOWN_CLIPPER_MAX_JOBS_PER_USER=5`; `0` removes that explicit cap), and CPU, memory, disk and live-render limits still apply. With accounts enabled, the default non-admin policy is three source videos per calendar month and a one-hour source-duration limit; admins are exempt, the no-accounts/local-owner mode is admin, and an administrator can change the policy. Zero policy limits can be configured deliberately for unlimited source count or duration.
+
 ## No-key and loudness-only behavior
 
 There is no loudness-only clipping fallback in Unknown Clipper. If no working AI provider is configured, job creation, upload start and live recording are refused rather than silently selecting loud moments. A local no-key AI model can still select moments and write clip text without an API key.
@@ -46,7 +54,7 @@ The Studio provides clickable word timestamps, reversible word/phrase strike-thr
 
 ## MCP clipper interface
 
-The optional standalone FastMCP wrapper exposes only clipper status/jobs and SRT export. `get_status` includes the token owner's active queue and sanitized usable-provider ids, labels and roles. `add_clip_job` accepts URL, optional instructions, source language, caption language and clip count, while retaining advanced options. `list_jobs` and `get_job` sort finished clips by descending virality score and retain unfinished clips. Authentication remains per-user token or legacy linked-Discord bot authentication; ownership and policy checks are unchanged. Standard/non-admin users create tokens in **Settings → MCP access**; the raw token is shown once and only its hash is stored. Provider readiness is public, but models, addresses, keys and vault settings remain private.
+The optional standalone FastMCP wrapper exposes only clipper status/jobs and SRT export. `get_status` includes the token owner's active queue and sanitized usable-provider ids, labels and roles. `add_clip_job` accepts a URL and an optional `options` object (for example `max_clips`, `lang`, `cap_lang` and `focus`; `focus` supplies clip-selection guidance). `list_jobs` and `get_job` sort finished clips by descending virality score and retain unfinished clips. Authentication remains per-user token or legacy linked-Discord bot authentication; ownership and policy checks are unchanged. Standard/non-admin users create tokens in **Settings → MCP access**; the raw token is shown once and only its hash is stored. Provider readiness is public, but models, addresses, keys and vault settings remain private.
 
 ## Differences from PeakCut
 
