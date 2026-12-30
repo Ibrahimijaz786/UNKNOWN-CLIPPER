@@ -2,9 +2,9 @@
 
 ## Suggested GitHub About description
 
-Self-hosted AI clipper with context-aware viral scoring, approved B-roll, live buffers, auto-posting, Premiere/DaVinci exports, MCP and multi-key failover.
+Self-hosted AI clipper with follow-the-speaker framing, viral scoring, approved B-roll, background music, auto-posting, MCP and multi-key failover.
 
-Character count: 155 (including spaces and punctuation). Keep the final description under GitHub's 160-character limit.
+Character count: 147 (including spaces and punctuation). Keep the final description under GitHub's 160-character limit.
 
 ## GitHub homepage
 
@@ -15,6 +15,9 @@ https://unknownclipping.dpdns.org
 - **v1.3 — context-aware viral scoring:** the clip scout now judges each moment in context (story, argument, surprising fact, emotional beat) across its whole arc and scores hook, pacing, completeness, standalone, payoff, emotion and novelty separately; the clip score is the weighted composite of that breakdown, incomplete or merely repetitive moments score down, and repeated tellings are filtered by transcript similarity as well as time overlap.
 - **v1.3 — B-roll & visual storytelling with approval:** the Studio's **Suggest B-roll** proposes contextual zooms, emphasis punch-ins, transitions and B-roll image/video ideas with search queries. Nothing is inserted until the owner approves an idea (attaching their own media for B-roll) and re-renders.
 - **v1.4 — follow-the-speaker framing, Auto styles, music and Russian/Vietnamese:** a layout (and the ready-made Stand-up style) that glides after a moving speaker; an Auto style the AI picks from a look at the video; per-clip background music (your upload or a built-in free-to-use track) mixed under the clip's sound; Russian speech recognition and Cyrillic/Vietnamese caption drawing.
+- **v1.4.1 — cookies autosave and audit fixes:** Settings → YouTube cookies saves on paste/load with a visible "Saved N cookies" status; Discover Follow no longer crashes during setup; uploaded clip music survives word-by-word Studio edits; Auto style waits for a real frame before choosing; the Updates page shows the true version and latest commit, and says when GitHub could not be checked.
+- **v1.4.2 — cookies box refuses page HTML:** pasting or loading copied page code into the cookies box is cleared with a plain explanation and never saved — on the page and on the server; previously saved cookies stay untouched.
+- **v1.4.3 — refresh keeps your page:** refreshing or opening a direct link to any settings page (YouTube cookies, MCP access and Auto Schedule included) now lands on that page instead of bouncing to Home.
 - **v1.3 — per-provider AI model routing:** models are dispatched as (provider, model) pairs, so the same model id saved under two services always uses that service's own key; the AI page's model map flags duplicate model names and incomplete setups.
 - **Admin-only posting-app controls:** **Set up** and **Test** now live in **Admin → Connected apps**. Normal users see **Connect** and their connected accounts in **Settings → Connected apps**, with their own **Disconnect** action; server setup and test controls are not shown to them.
 - **YouTube JSON and TXT cookies:** **Settings → YouTube cookies** accepts extractor JSON arrays or `{"cookies":[...]}` objects and Netscape `cookies.txt`. JSON is converted privately to the per-user Netscape file used by yt-dlp; TXT support remains, and saved cookies stay private and take precedence over the server-wide fallback.
