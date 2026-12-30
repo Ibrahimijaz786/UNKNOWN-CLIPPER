@@ -561,13 +561,6 @@ a.ai-link{text-decoration:none}
 .stor-nums{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--dim)}
 .stor-change{margin-top:16px;padding:14px 16px;border-radius:10px;background:var(--muted);display:grid;gap:12px}
 .stor-change .with{display:flex;gap:8px}.stor-change .with input{flex:1;min-width:0}
-.appsetup{margin-top:16px;padding:14px 16px;border-radius:10px;background:var(--muted);display:grid;gap:12px}
-.appsetup ol{margin:0;padding-left:18px;font-size:13px;color:var(--text);display:grid;gap:4px}
-.appsetup a{color:var(--brand-deep);font-weight:600}
-.appsetup a:hover{color:var(--brand-ink)}
-.appsetup .copyrow{display:flex;gap:8px;align-items:center}
-.appsetup .copyrow code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px;background:#fff;border:1px solid var(--line-2);border-radius:8px;padding:8px 10px}
-.appsetup .warnline{font-size:12px;color:var(--brand-deep)}
 .appact{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .applist{display:flex;flex-direction:column;margin:16px 0 -6px;border-top:1px solid var(--line)}
 .accrow{display:flex;align-items:center;gap:12px;padding:12px 0}
@@ -2869,10 +2862,10 @@ const getVid = j => `<div class="getvid"><span class="nc-ic">${ic("down")}</span
     <span>YouTube didn't hand this one over. Download it in one click, then upload the file here. Your settings stay the same.</span></div>
   <div class="gv-act"><a class="btn" href="${esc(ssLink(j.source.url))}" target="_blank" rel="noopener noreferrer">${ic("down")}Download video</a>
     <button class="btn primary" data-act="regetfile" data-j="${esc(j.id)}">${ic("up")}Upload it</button></div></div>`;
-// Posting needs at least one platform's app set up on this server (Settings, Connected apps, by an admin). Until then
+// Posting needs at least one platform's app set up on this server (Admin → Connected apps). Until then
 // people who aren't admins see a short note instead of posting controls; the admin sees how to set it up.
 const postSoon = () => !S.status.user?.is_admin && !Object.values(S.status.connect || {}).some(Boolean);
-const soonBox = (t = "Posting straight to YouTube, TikTok and Instagram isn't set up on this server yet. An admin can set it up in Settings, Connected apps. For now, download the clip and copy its post text.") => `<div class="soonbox"><span class="pill">Not set up</span><span>${esc(t)}</span></div>`;
+const soonBox = (t = "Posting straight to YouTube, TikTok and Instagram isn't set up on this server yet. An admin can set it up in Admin → Connected apps. For now, download the clip and copy its post text.") => `<div class="soonbox"><span class="pill">Not set up</span><span>${esc(t)}</span></div>`;
 const since = ts => { const m = Math.max(0, Math.round((Date.now() / 1000 - ts) / 60)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
 function canClip() {
   const p = S.status?.clipping;
@@ -6786,8 +6779,6 @@ async function drawSettings() {
     }
     if (tab === "apps") {
       const conn = S.accounts || [];
-      const app = (key, name, logo, bg, desc, action, list) => `<div class="appcard"><span class="applogo" style="background:${bg}">${logo}</span>
-          <div class="apptx"><b>${name}</b><span>${desc}</span>${list}</div><div class="appact">${action}</div></div>`;
       const mine = plat => conn.filter(a => (a.platform || a.label || "").toLowerCase().includes(plat));
       const listOf = arr => arr.length ? `<div class="applist">${arr.map(a => `<div class="accrow"><span class="accav" aria-hidden="true">${esc((a.name || "?").replace(/^@/, "").charAt(0))}</span>
           <div class="acctx"><b>${esc(a.name)}</b><span>${esc(a.detail || `Added ${new Date((a.added || 0) * 1000).toLocaleDateString([], {day: "numeric", month: "short", year: "numeric"})}`)}</span></div>
@@ -6795,48 +6786,14 @@ async function drawSettings() {
       const yt = '<svg viewBox="0 0 28 20" aria-hidden="true"><path fill="#FF0000" d="M27.4 3.12A3.52 3.52 0 0 0 24.92.64C22.73 0 14 0 14 0S5.27 0 3.08.64A3.52 3.52 0 0 0 .6 3.12C0 5.33 0 10 0 10s0 4.67.6 6.88a3.52 3.52 0 0 0 2.48 2.48C5.27 20 14 20 14 20s8.73 0 10.92-.64a3.52 3.52 0 0 0 2.48-2.48C28 14.67 28 10 28 10s0-4.67-.6-6.88z"/><path fill="#fff" d="M11.2 14.29 18.47 10 11.2 5.71z"/></svg>';
       const ig = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><radialGradient id="pcIgGrad" cx="28%" cy="108%" r="140%"><stop offset="0" stop-color="#FFDD55"/><stop offset=".1" stop-color="#FFDD55"/><stop offset=".5" stop-color="#FF543E"/><stop offset=".7" stop-color="#C837AB"/><stop offset="1" stop-color="#3771C8"/></radialGradient></defs><path fill="url(#pcIgGrad)" d="M12 2.16c3.2 0 3.58.01 4.85.07 1.17.05 1.8.25 2.23.41.56.22.96.48 1.38.9.42.42.68.82.9 1.38.16.42.36 1.06.41 2.23.06 1.27.07 1.65.07 4.85s-.01 3.58-.07 4.85c-.05 1.17-.25 1.8-.41 2.23a3.7 3.7 0 0 1-.9 1.38c-.42.42-.82.68-1.38.9-.42.16-1.06.36-2.23.41-1.27.06-1.65.07-4.85.07s-3.58-.01-4.85-.07c-1.17-.05-1.8-.25-2.23-.41a3.7 3.7 0 0 1-1.38-.9 3.7 3.7 0 0 1-.9-1.38c-.16-.42-.36-1.06-.41-2.23C2.17 15.58 2.16 15.2 2.16 12s.01-3.58.07-4.85c.05-1.17.25-1.8.41-2.23.22-.56.48-.96.9-1.38.42-.42.82-.68 1.38-.9.42-.16 1.06-.36 2.23-.41C8.42 2.17 8.8 2.16 12 2.16zM12 5.84a6.16 6.16 0 1 0 0 12.32 6.16 6.16 0 0 0 0-12.32zm0 10.16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm6.4-11.85a1.44 1.44 0 1 0 0 2.88 1.44 1.44 0 0 0 0-2.88z"/></svg>';
       const tt = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#25F4EE" transform="translate(-.7 -.7)" d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.3 0 .59.04.86.13v-3.5a6.37 6.37 0 0 0-.86-.05A6.34 6.34 0 0 0 3.15 15.7a6.34 6.34 0 0 0 10.86 4.43 6.3 6.3 0 0 0 1.81-4.43V8.73a8.2 8.2 0 0 0 4.77 1.52V6.8a4.85 4.85 0 0 1-1-.11z"/><path fill="#FE2C55" transform="translate(.7 .7)" d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.3 0 .59.04.86.13v-3.5a6.37 6.37 0 0 0-.86-.05A6.34 6.34 0 0 0 3.15 15.7a6.34 6.34 0 0 0 10.86 4.43 6.3 6.3 0 0 0 1.81-4.43V8.73a8.2 8.2 0 0 0 4.77 1.52V6.8a4.85 4.85 0 0 1-1-.11z"/><path fill="#000" d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.3 0 .59.04.86.13v-3.5a6.37 6.37 0 0 0-.86-.05A6.34 6.34 0 0 0 3.15 15.7a6.34 6.34 0 0 0 10.86 4.43 6.3 6.3 0 0 0 1.81-4.43V8.73a8.2 8.2 0 0 0 4.77 1.52V6.8a4.85 4.85 0 0 1-1-.11z"/></svg>';
-      const ok = S.status.connect || {}, admin = me.is_admin;
-      const setup = admin ? await api("/api/apps").catch(() => null) : null;
-      if (gen !== S.setGen) return;
-      const oauthUrls = {};
-      for (const pf of ["youtube", "instagram", "tiktok"]) {
-        try { oauthUrls[pf] = await api(`/api/oauth-url/${pf}`); } catch {}
-      }
-      if (gen !== S.setGen) return;
-      const GUIDE = {
-        youtube: ["https://console.cloud.google.com/apis/credentials", "Google Cloud",
-          ["Create a project and turn on <b>YouTube Data API v3</b>.", "Create an <b>OAuth client ID</b> of type <b>Web application</b>.",
-           "Add the address below under <b>Authorised redirect URIs</b>.", "Paste its Client ID and Client secret here."],
-          "Until Google verifies your app, people see a warning when they connect, and uploads stay private."],
-        instagram: ["https://developers.facebook.com/apps", "Meta for Developers",
-          ["Create a <b>Business</b> app with the <b>Manage messaging &amp; content on Instagram</b> use case.",
-           "Under <b>Facebook Login for Business, Configurations</b>, create one with a user access token and the permissions instagram_basic, instagram_content_publish, instagram_manage_messages, pages_show_list and business_management (Meta's Unified Login).",
-           "Under <b>Facebook Login for Business, Settings</b>, add the address below as a valid OAuth redirect URI.",
-           "Paste the app ID and app secret (App settings, Basic) and the configuration ID here."],
-          "Works with Instagram Business and Creator accounts linked to a Facebook Page. Until Meta approves your app, only people with a role on the app can connect."],
-        tiktok: ["https://developers.tiktok.com/apps", "TikTok for Developers",
-          ["Create an app and add <b>Login Kit</b> and <b>Content Posting API</b> with Direct Post turned on.",
-           "Add the address below as a redirect URI, with the scopes <b>user.info.basic</b> and <b>video.publish</b>.", "Paste the Client key and Client secret here."],
-          "Until TikTok reviews your app, clips are posted as private: only the account owner sees them."]};
+      const ok = S.status.connect || {};
       const card = (pf, name, logo, bg, desc) => {
-        const accs = mine(pf), st = setup?.[pf], open = S.setupOpen === pf, g = GUIDE[pf];
-        const act = (ok[pf] ? `<a class="btn sm primary" href="/oauth/${pf}/start">${ic("plus")}${accs.length ? "Add another" : "Connect"}</a>`
-            : admin ? `<button class="btn sm primary" data-act="appsetup" data-p="${pf}">${ic("cog")}Set up</button>` : `<span class="pill">Not set up on this server</span>`)
-          + (ok[pf] && admin ? `<button class="btn sm ghost" data-act="appsetup" data-p="${pf}" title="Change this server's ${name} app">${ic("cog")}</button>` : "")
-          + `<button class="btn sm ghost" data-act="apptest" data-p="${pf}" data-url="${esc((oauthUrls[pf] && oauthUrls[pf].url) || "")}" title="Show ${name} OAuth URL">${ic("plug")}Test</button>`;
-        const panel = open && st ? `<div class="appsetup">
-            <p class="sub">To let people connect ${name}, register this server once with <a href="${g[0]}" target="_blank" rel="noopener">${g[1]}</a>. It takes about five minutes.</p>
-            <ol>${g[2].map(x => `<li>${x}</li>`).join("")}</ol>
-            <div class="copyrow"><code>${esc(st.redirect)}</code><button class="btn sm" data-act="copytext" data-t="${esc(st.redirect)}">${ic("copy")}Copy</button></div>
-            ${!st.https && pf !== "youtube" ? `<p class="warnline">${name} only accepts https addresses. Put Unknown Clipper on a domain with https (or a tunnel) and set UNKNOWN_CLIPPER_PUBLIC_URL to it first.</p>` : ""}
-            <div class="fields"><label class="f">${esc(st.id_label)}<input id="app_id" name="pc_app_id" placeholder="${st.ready ? "Saved: " + esc(st.id_hint) + ". Paste a new one to replace it" : ""}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" readonly data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"></label>
-              <label class="f">${esc(st.secret_label)}<input id="app_secret" name="pc_app_secret" type="password" placeholder="${st.ready ? "Saved. Paste a new one to replace it" : ""}" autocomplete="new-password" readonly data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"></label>
-              <label class="sw span"><input type="checkbox" id="app_open" ${st.open ? "checked" : ""}><span>Open to all users<small>Leave off until ${esc(name)} has approved the app: until then only you see Connect, and only accounts added as testers can sign in.</small></span></label>
-              ${st.config_label ? `<label class="f span">${esc(st.config_label)}<input id="app_config" placeholder="${st.facebook ? "Saved: " + esc(st.config_hint) + ". Paste a new one to replace it" : "The Login configuration ID from Meta"}" autocomplete="off" spellcheck="false" inputmode="numeric"></label>` : ""}</div>
-            <p class="sub">${g[3]}</p>
-            <div class="row"><button class="btn primary" data-act="appsave" data-p="${pf}">Save</button><button class="btn ghost" data-act="appsetup" data-p="">Close</button></div></div>` : "";
+        const accs = mine(pf);
+        const action = ok[pf]
+          ? `<a class="btn sm primary" href="/oauth/${pf}/start">${ic("plus")}${accs.length ? "Add another" : "Connect"}</a>`
+          : `<span class="pill">Not available</span>`;
         return `<div class="appcard"><div class="apphead"><span class="applogo">${logo}</span>
-          <div class="apptx"><b>${name}${accs.length ? `<span class="appn">${accs.length} connected</span>` : ""}</b><span>${desc}</span></div><div class="appact">${act}</div></div>${listOf(accs)}${panel}</div>`;
+          <div class="apptx"><b>${name}${accs.length ? `<span class="appn">${accs.length} connected</span>` : ""}</b><span>${desc}</span></div><div class="appact">${action}</div></div>${listOf(accs)}</div>`;
       };
       body.innerHTML = `<section class="set-sec"><h2>Connected apps</h2>${postSoon() ? soonBox() : ""}<p class="help"${postSoon() ? " hidden" : ""}>Connect the accounts Unknown Clipper posts clips to: press Connect, sign in on the platform's own page, and you're back here. Unknown Clipper never sees your passwords. Then pick which accounts each streamer posts to, in that creator's Setup.</p>
         <div class="apps">
@@ -7589,7 +7546,6 @@ document.addEventListener("click", async e => {
       S.storOpen = false; toast("Saved. Close Unknown Clipper and start it again to switch to the new folder.", "ok"); return drawSettings();
     }
     if (a === "storcancel") { await send("/api/storage", {cancel: true}, "PUT"); toast("Kept the current folder", "ok"); return drawSettings(); }
-    if (a === "appsetup") { S.setupOpen = d.p && S.setupOpen !== d.p ? d.p : ""; return drawSettings(); }
     if (a === "mcpcreate") {
       b.disabled = true;
       try {
@@ -7620,20 +7576,6 @@ document.addEventListener("click", async e => {
       return;
     }
     if (a === "copytext") { await navigator.clipboard.writeText(d.t); return toast("Copied", "ok"); }
-    if (a === "appsave") {
-      await send("/api/apps", {platform: d.p, client_id: $("#app_id").value, client_secret: $("#app_secret").value, config_id: $("#app_config")?.value ?? null, open: $("#app_open")?.checked ?? null}, "PUT");
-      S.setupOpen = ""; S.status = await api("/api/status"); toast("Saved. People can connect now.", "ok"); return drawSettings();
-    }
-    if (a === "apptest") {
-      const url = d.url || "";
-      if (url) {
-        await navigator.clipboard.writeText(url);
-        toast(`OAuth URL copied to clipboard for ${d.p}.`, "ok");
-      } else {
-        toast(`${d.p.charAt(0).toUpperCase() + d.p.slice(1)} is not configured yet.`, "bad");
-      }
-      return;
-    }
     if (a === "ytc-pick") { const fi = $("#ytc_file"); if (fi) fi.click(); return; }
     if (a === "ytc-save") {
       const ta = $("#ytc_text"), content = ta ? ta.value : "";

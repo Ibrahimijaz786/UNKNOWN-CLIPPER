@@ -14,6 +14,12 @@
 - **MCP server (`mcp_server/`):** optional standalone FastMCP wrapper with `get_status`, `add_clip_job`, `list_jobs`, `get_job` and `export_clip_srt`; configure `UNKNOWN_CLIPPER_URL` and per-user `UNKNOWN_CLIPPER_MCP_TOKEN` (linked-Discord bot auth remains available). It exposes only owner-scoped clipper jobs/status and SRT exports, never AI keys or provider settings. See `mcp_server/README.md`.
 - Supports Roman Urdu and Roman Hindi (Hinglish) captions with preserved word timings, plus Urdu and Hindi script caption fonts. Arabic and Hindi speech are supported with additional speech models; Arabic clips produce English captions by default. Upstream Russian/Cyrillic and Vietnamese caption support is not ported in this fork.
 
+## Connected apps and YouTube cookies
+
+Server developer-app setup and OAuth URL tests are admin-only under **Admin → Connected apps**. Normal users use **Settings → Connected apps** for **Connect** and their connected accounts, with their own **Disconnect** action; they do not see server setup or test controls.
+
+YouTube downloads can use a user's own cookies saved in **Settings → YouTube cookies**. Both JSON extractor exports (arrays or objects with a `cookies` array) and Netscape `cookies.txt` files are accepted. JSON is normalized to a private per-user Netscape file for yt-dlp, while TXT remains supported. Cookie contents are never returned to the browser, and a user's cookies take precedence over the optional server-wide `UNKNOWN_CLIPPER_YT_COOKIES` fallback.
+
 ## AI providers
 
 Hosted providers include Gemini, OpenAI, Grok/xAI, Groq, OpenRouter, Claude/Anthropic, DeepSeek, Mistral, Together, Fireworks, Cerebras, NVIDIA, Moonshot/Kimi, Qwen and Token Harbor. Local or custom OpenAI-compatible providers include Ollama, LM Studio and `custom` endpoints.

@@ -78,7 +78,7 @@ The bot reaches the app at `http://app:8765` by default; set `UNKNOWN_CLIPPER_UR
 - **Virality and exports.** Persisted AI virality, hook and pacing scores include a short reason and safe defaults for older models. Download cut-aware SRT captions, Resolve/Final Cut FCPXML, or Premiere/Final Cut Pro 7 xmeml XML from a clip card or the Studio.
 - **Live clipping.** Record a stream into a rolling buffer and clip highlights while it runs, using the transcript, loudness and chat activity. You can also pause AI clipping while recording continues.
 - **Languages and captions.** English is the default speech language. Arabic and Hindi speech are supported with additional speech models. Captions can be translated, including Roman Urdu and Roman Hindi (Hinglish); Urdu and Hindi script caption fonts are bundled. Arabic speech currently produces English captions by default.
-- **Workspaces and posting.** Keep channels, clip settings, posting rules and an activity log per creator. Connect your own YouTube, Instagram and TikTok developer apps to post by hand, on a schedule, or automatically as clips are made, with spacing and daily caps.
+- **Workspaces and posting.** Keep channels, clip settings, posting rules and an activity log per creator. Connect your YouTube, Instagram and TikTok accounts to post by hand, on a schedule, or automatically as clips are made, with spacing and daily caps; admins configure the server’s developer apps in **Admin → Connected apps**.
 - **Discord bot.** The `bot/` folder provides `/status`, `/addjob`, account linking, `/myjobs`, `/errors`, `/ping`, `/help`, and optional admin alerts.
 - **Buffered quality review (optional).** Off by default. For a streamer under **How the AI decides**, Unknown Clipper can wait for a batch of 10–15 minutes, review frames and transcript together, and make at most one clip only when two checks approve it. It needs a vision-capable AI model; frames are still images, so quick or quiet moments can be missed.
 - **Your own AI, with a multi-key vault.** Keep several keys per provider and several providers at once. Unknown Clipper tests models, remembers which ones work, and switches to the next working provider when one goes down. Switching providers never erases the other saved keys.
@@ -174,14 +174,25 @@ Everything is set through environment variables, normally in a `.env` file next 
 | `UNKNOWN_CLIPPER_AI_PROVIDER`, `UNKNOWN_CLIPPER_AI_MODELS`, `UNKNOWN_CLIPPER_AI_KEY` | The AI that picks clips and writes titles; local no-key providers do not need `UNKNOWN_CLIPPER_AI_KEY` |
 | `UNKNOWN_CLIPPER_AI_AHEAD` | How many video parts may be picked by the AI at once (default `3`, clamped to `1`–`8`; `1` keeps sequential picking) |
 | `UNKNOWN_CLIPPER_ACCOUNTS` | `1` makes everyone sign in. Use it on any server other people can reach |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connecting YouTube and Sign in with Google; or save them on **Settings → Connected apps** |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connecting YouTube and Sign in with Google; or save them on **Admin → Connected apps** |
 | `UNKNOWN_CLIPPER_SMTP_HOST`, `UNKNOWN_CLIPPER_SMTP_USER`, `UNKNOWN_CLIPPER_SMTP_PASSWORD`, `UNKNOWN_CLIPPER_MAIL_FROM` | Confirmation and password emails |
 | `UNKNOWN_CLIPPER_DATA` | Where videos, clips and the database are kept (default `./data`) |
 | `UNKNOWN_CLIPPER_AUTO_INSTALL_TOOLS` | `0` (default) disables automatic ClamAV/WARP installation; `1` explicitly enables it on Linux |
 | `UNKNOWN_CLIPPER_UPDATE_CHECK` | `0` turns off the update check on GitHub |
-| `UNKNOWN_CLIPPER_YT_COOKIES` | Optional path to a cookies file for age-gated/restricted YouTube videos. Keep it private and never commit it |
+| `UNKNOWN_CLIPPER_YT_COOKIES` | Optional server-wide fallback path to a private Netscape cookies.txt file for YouTube downloads; a user’s own saved cookies take precedence. Keep it private and never commit it |
 
 `.env`, secrets and user data are ignored by git. Keep keys there, never in the code.
+
+## YouTube cookies
+
+YouTube can refuse server downloads with “sign in to confirm you're not a bot”. Each user can save their own cookies in **Settings → YouTube cookies**. Paste or load either:
+
+- a JSON export from a cookie extractor (an array, or an object with a `cookies` array), or
+- a Netscape `cookies.txt` export.
+
+Common extractor fields and numeric or ISO expiration dates are normalized. JSON is converted to the Netscape format required by yt-dlp and stored as a private per-user `yt_cookies.txt` file; TXT remains supported. Cookie contents are never sent back to the browser. They are used for that user's downloads and live resolves and take precedence over the server-wide fallback. **Remove saved cookies** returns to that fallback.
+
+Administrators can set `UNKNOWN_CLIPPER_YT_COOKIES` to a private Netscape file path for the server-wide fallback. Never commit cookie files, account tokens, or other secrets.
 
 ## Server tools: ClamAV and Cloudflare WARP (opt-in)
 
@@ -257,7 +268,7 @@ Never commit the real token. See [mcp_server/README.md](mcp_server/README.md) fo
 
 ## Posting your clips
 
-Unknown Clipper can post finished clips by hand, on a schedule, or automatically as they are made. Connect your own developer app for each network once, and people can connect their accounts with one click. In **Settings → Connected apps**, press **Set up** on each platform and follow the steps shown, or put the keys in `.env`:
+Unknown Clipper can post finished clips by hand, on a schedule, or automatically as they are made. Administrators configure each network’s server app in **Admin → Connected apps**, where **Set up** and **Test** are available. Normal users use **Settings → Connected apps** to press **Connect** and see their connected accounts, including their own **Disconnect** action; server setup and test controls are not shown to them. Keys can also be put in `.env`:
 
 | Network | Where to make the app | Keys in `.env` |
 | --- | --- | --- |

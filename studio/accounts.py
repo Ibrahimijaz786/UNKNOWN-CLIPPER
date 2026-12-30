@@ -2,7 +2,7 @@
 
 Stored under users/<user>/accounts. People connect YouTube, Instagram and TikTok with one click: they sign in on the
 platform's own page and come back. For that, whoever runs the server registers one app with each platform once
-(its id and secret), in .env or in the dashboard (Settings, Connected apps, Set up). Those belong to the server,
+(its id and secret), in .env or in the dashboard (Admin → Connected apps). Those belong to the server,
 never to users."""
 import base64
 import hashlib

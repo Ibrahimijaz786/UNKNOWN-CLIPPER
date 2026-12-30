@@ -2905,7 +2905,7 @@ def connect_start(request: Request, platform: str):
     if platform not in accounts.PLATFORM_NAMES:
         raise HTTPException(404)
     if not accounts.app_open(platform) and not getattr(_me(request), "is_admin", False):
-        return _back(connect_error=f"Connecting {accounts.PLATFORM_NAMES[platform]} isn't open to everyone here yet. An admin can open it in Settings, Connected apps.")
+        return _back(connect_error=f"Connecting {accounts.PLATFORM_NAMES[platform]} isn't open to everyone here yet. An admin can open it in Admin → Connected apps.")
     try:
         return RedirectResponse(accounts.connect_url(platform), 303)
     except ValueError as e:

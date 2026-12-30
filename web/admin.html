@@ -66,7 +66,7 @@ main{background:var(--bg);margin:8px 8px 8px 0;border-radius:var(--r-lg);height:
 .btn.danger:hover{background:#FADDE0}
 .btn.sm{height:32px;padding:0 11px;font-size:13px;gap:6px}
 .btn.sm svg{width:16px;height:16px}
-input[type=text],input[type=search],input[type=number],textarea{height:38px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line-2);background:#fff;width:100%;transition:border-color .15s ease}
+input[type=text],input[type=search],input[type=number],input[type=password],textarea{height:38px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line-2);background:#fff;width:100%;transition:border-color .15s ease}
 input:hover,textarea:hover{border-color:#CFC4BC}
 input:focus,textarea:focus{outline:0;border-color:var(--brand)}
 .access-select{width:174px;max-width:100%;height:36px;padding:0 32px 0 10px;border:1px solid var(--line-2);border-radius:9px;background:#fff;color:var(--text);font-size:13px;font-weight:600;cursor:pointer}
@@ -175,6 +175,19 @@ dialog::backdrop{background:rgba(14,12,11,.42)}
 .facts b{display:block;font-size:17px;color:var(--brand-ink);font-variant-numeric:tabular-nums}
 .facts span{font-size:12px;color:var(--dim)}
 .note{background:var(--brand-soft);color:#7A3E0C;border-radius:var(--r-sm);padding:10px 12px;font-size:13px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.fields .span{grid-column:1/-1}
+.sw{display:flex;gap:9px;align-items:flex-start;font-size:13px;color:var(--dim)}
+.sw input{width:18px;height:18px;margin-top:2px;flex:none}
+.sw small{display:block;color:var(--faint)}
+.app-admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.app-admin-card{margin-bottom:0}
+.app-admin-card .card-head{margin-bottom:10px}
+.app-admin-card .help{margin-bottom:14px}
+.copyrow{display:flex;gap:8px;align-items:center}
+.copyrow code{flex:1;min-width:0;overflow-wrap:anywhere;background:var(--muted);border:1px solid var(--line-2);border-radius:8px;padding:9px 10px;font-size:12px}
+.app-setup ol{margin:0;padding-left:20px;color:var(--dim);display:grid;gap:5px}
+.app-setup .warnline{color:var(--brand-deep);font-size:12px}
 #toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:50}
 .toast{background:var(--frame);color:var(--frame-text);border:1px solid var(--frame-2);border-radius:var(--r);padding:12px 16px;max-width:380px;display:flex;gap:10px;align-items:center;font-weight:500}
 .toast::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--brand);flex:none}
@@ -274,9 +287,10 @@ function toast(msg, kind = "") {
   $("#toasts").append(t); setTimeout(() => t.remove(), kind === "bad" ? 7000 : 3200);
 }
 
-const S = {tab:"overview", data:null, reports:null, me:null, q:"", filter:"all", sort:"created_at", fb:null, fbStatus:"open", fbFresh:new Set(), tools:null, toolsLoading:false, toolsError:"", toolBusy:false, policy:null, policyLoading:false, policyError:"", policyBusy:false, update:null, updateLoading:false, updateError:"", updateBusy:false, updateTimer:null, updateRestarting:false};
+const S = {tab:"overview", data:null, reports:null, me:null, q:"", filter:"all", sort:"created_at", fb:null, fbStatus:"open", fbFresh:new Set(), tools:null, toolsLoading:false, toolsError:"", toolBusy:false, policy:null, policyLoading:false, policyError:"", policyBusy:false, update:null, updateLoading:false, updateError:"", updateBusy:false, updateTimer:null, updateRestarting:false, apps:null, appsLoading:false, appsError:"", oauthUrls:{}, appBusy:false};
 const TABS = {overview:["Overview", "home", "Sign-ups, videos and AI use across this Unknown Clipper server."],
               users:["Users", "users", "Every account. Open one to see how much it uses the AI."],
+              apps:["Connected apps", "bolt", "Configure the server’s posting apps and test their sign-in URLs."],
               feedback:["Feedback", "chat", "Bug reports, feature ideas and other messages from users."],
               reports:["Reports", "video", "Every clip that failed to render, why it failed, and what to try next."],
               activity:["Activity", "clock", "Everything admins have done, newest first."],
@@ -698,6 +712,100 @@ async function setAutoUpdate(on) {
     if (S.tab === "updates") draw();
   }
 }
+const APP_PLATFORMS = [
+  {id:"youtube", name:"YouTube", desc:"Post clips to your channel as Shorts."},
+  {id:"instagram", name:"Instagram", desc:"Post clips as Reels. Needs a Creator or Business account."},
+  {id:"tiktok", name:"TikTok", desc:"Post clips straight to your TikTok."}
+];
+const APP_GUIDE = {
+  youtube: {
+    url:"https://console.cloud.google.com/apis/credentials", label:"Google Cloud",
+    steps:[
+      "Create a project and turn on <b>YouTube Data API v3</b>.",
+      "Create an <b>OAuth client ID</b> of type <b>Web application</b>.",
+      "Add the address below under <b>Authorised redirect URIs</b>.",
+      "Paste its Client ID and Client secret here."
+    ],
+    note:"Until Google verifies your app, people see a warning when they connect, and uploads stay private."
+  },
+  instagram: {
+    url:"https://developers.facebook.com/apps", label:"Meta for Developers",
+    steps:[
+      "Create a <b>Business</b> app with the <b>Manage messaging &amp; content on Instagram</b> use case.",
+      "Under <b>Facebook Login for Business, Configurations</b>, create one with a user access token and the permissions instagram_basic, instagram_content_publish, instagram_manage_messages, pages_show_list and business_management (Meta's Unified Login).",
+      "Under <b>Facebook Login for Business, Settings</b>, add the address below as a valid OAuth redirect URI.",
+      "Paste the app ID and app secret (App settings, Basic) and the configuration ID here."
+    ],
+    note:"Works with Instagram Business and Creator accounts linked to a Facebook Page. Until Meta approves your app, only people with a role on the app can connect."
+  },
+  tiktok: {
+    url:"https://developers.tiktok.com/apps", label:"TikTok for Developers",
+    steps:[
+      "Create an app and add <b>Login Kit</b> and <b>Content Posting API</b> with Direct Post turned on.",
+      "Add the address below as a redirect URI, with the scopes <b>user.info.basic</b> and <b>video.publish</b>.",
+      "Paste the Client key and Client secret here."
+    ],
+    note:"Until TikTok reviews your app, clips are posted as private: only the account owner sees them."
+  }
+};
+
+async function loadApps() {
+  if (S.appsLoading) return;
+  S.appsLoading = true; S.appsError = "";
+  try {
+    const [apps, ...urls] = await Promise.all([
+      api("/api/apps"),
+      ...APP_PLATFORMS.map(p => api(`/api/oauth-url/${p.id}`).catch(e => ({platform:p.id, error:e.message, url:null})))
+    ]);
+    S.apps = apps;
+    S.oauthUrls = Object.fromEntries(urls.map(u => [u.platform, u]));
+  } catch (e) { S.appsError = e.message; }
+  finally { S.appsLoading = false; if (S.tab === "apps") draw(); }
+}
+function drawApps() {
+  if (!S.apps) {
+    if (!S.appsLoading && !S.appsError) loadApps();
+    return S.appsError ? `<div class="empty"><b>Couldn't load connected apps</b>${esc(S.appsError)}</div>` : `<div class="empty"><b>Loading connected apps…</b></div>`;
+  }
+  return `<p class="help" style="margin-bottom:16px">These are the server’s developer apps, not people’s connected accounts. Normal users see Connect and their own accounts in <b>Settings → Connected apps</b>; only admins can change these settings or test the OAuth URLs here.</p>
+    <div class="app-admin-grid">${APP_PLATFORMS.map(p => {
+      const st = S.apps[p.id] || {}, url = S.oauthUrls[p.id];
+      const status = !st.ready ? "Not configured" : st.open ? "Open to users" : "Admin/testers only";
+      return `<section class="card app-admin-card"><div class="card-head"><div><h2>${esc(p.name)}</h2><p class="sub">${esc(p.desc)}</p></div><span class="pill ${st.ready ? (st.open ? "ok" : "warn") : ""}">${esc(status)}</span></div>
+        <div class="row"><button class="btn sm primary" data-act="appsetup" data-p="${p.id}">Set up</button><button class="btn sm" data-act="apptest" data-p="${p.id}">Test</button></div>
+        ${url?.error ? `<p class="help" style="margin-top:10px">${esc(url.error)}</p>` : ""}</section>`;
+    }).join("")}</div>`;
+}
+function openAppSetup(pf) {
+  const p = APP_PLATFORMS.find(x => x.id === pf), st = S.apps?.[pf], g = APP_GUIDE[pf];
+  if (!p || !st || !g) return toast("Open Connected apps and try again.", "bad");
+  const d = $("#dlg");
+  d.innerHTML = `<div class="dlg wide app-setup"><div class="card-head" style="margin:0"><div><h2>Set up ${esc(p.name)}</h2><p class="sub">Server-wide posting app · only admins can change this.</p></div></div>
+    <p class="help">To let people connect ${esc(p.name)}, register this server once with <a class="lnk" href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.label)}</a>. It takes about five minutes.</p>
+    <ol>${g.steps.map(x => `<li>${x}</li>`).join("")}</ol>
+    <div class="copyrow"><code>${esc(st.redirect)}</code><button class="btn sm" data-act="copytext" data-t="${esc(st.redirect)}">Copy</button></div>
+    ${!st.https && pf !== "youtube" ? `<p class="warnline">${esc(p.name)} only accepts https addresses. Put Unknown Clipper on a domain with https (or a tunnel) and set UNKNOWN_CLIPPER_PUBLIC_URL to it first.</p>` : ""}
+    <div class="fields"><label class="f">${esc(st.id_label)}<input id="app_id" type="text" placeholder="${st.ready ? "Saved: " + esc(st.id_hint) + ". Paste a new one to replace it" : ""}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"></label>
+      <label class="f">${esc(st.secret_label)}<input id="app_secret" type="password" placeholder="${st.ready ? "Saved. Paste a new one to replace it" : ""}" autocomplete="new-password" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"></label>
+      <label class="sw span"><input type="checkbox" id="app_open" ${st.open ? "checked" : ""}><span>Open to all users<small>Leave off until ${esc(p.name)} has approved the app: until then only admins see Connect, and only accounts added as testers can sign in.</small></span></label>
+      ${st.config_label ? `<label class="f span">${esc(st.config_label)}<input id="app_config" type="text" placeholder="${st.facebook ? "Saved: " + esc(st.config_hint) + ". Paste a new one to replace it" : "The Login configuration ID from Meta"}" autocomplete="off" spellcheck="false" inputmode="numeric"></label>` : ""}</div>
+    <p class="sub">${g.note}</p>
+    <div class="dlg-foot"><button class="btn primary" data-act="appsave" data-p="${pf}" ${S.appBusy ? "disabled" : ""}>Save</button><button class="btn" data-act="closedlg">Close</button></div></div>`;
+  if (!d.open) d.showModal();
+}
+async function openAppTest(pf) {
+  const p = APP_PLATFORMS.find(x => x.id === pf);
+  if (!p) return;
+  try {
+    const r = await api(`/api/oauth-url/${pf}`);
+    S.oauthUrls[pf] = r;
+    if (!r.url) return toast(r.error || `${p.name} is not configured yet.`, "bad");
+    const d = $("#dlg");
+    d.innerHTML = `<div class="dlg"><h2>Test ${esc(p.name)} sign-in</h2><p class="help">This is the OAuth URL for the server’s ${esc(p.name)} app. Copy it to check the redirect and app configuration.</p><div class="copyrow"><code>${esc(r.url)}</code><button class="btn sm" data-act="copytext" data-t="${esc(r.url)}">Copy</button></div><div class="dlg-foot"><button class="btn" data-act="closedlg">Close</button></div></div>`;
+    if (!d.open) d.showModal();
+  } catch (e) { toast(e.message, "bad"); }
+}
+
 function toolCard(t) {
   const busy = S.toolBusy || t.busy, installed = !!t.installed, enabled = !!t.enabled;
   const statusClass = installed && t.active ? "ok" : installed ? "warn" : "";
@@ -732,6 +840,7 @@ function draw() {
      <button class="nav-item" data-act="logout">${ic("signout")}<span class="label">Sign out</span></button>`;
   $("#title").textContent = title; $("#subtitle").textContent = sub;
   $("#actions").innerHTML = `<button class="btn sm" data-act="refresh">Refresh</button>`;
+  if (S.tab === "apps") { $("#view").innerHTML = drawApps(); return; }
   if (S.tab === "updates") { $("#view").innerHTML = drawUpdates(); return; }
   if (S.tab === "tools") { $("#view").innerHTML = drawTools(); return; }
   if (S.tab === "policy") { $("#view").innerHTML = drawPolicy(); return; }
@@ -752,6 +861,7 @@ function go(tab, push = true) {
   if (tab !== "updates") stopUpdateWatch();
   if (tab === "feedback") loadFeedback();
   if (tab === "reports") loadReports();
+  if (tab === "apps") loadApps();
   if (tab === "updates") loadUpdate();
   if (tab === "policy") loadPolicy();
   if (tab === "tools") loadTools();
@@ -825,9 +935,22 @@ document.addEventListener("click", async e => {
   const a = b.dataset.act, d = b.dataset;
   try {
     if (a === "tab") { e.preventDefault(); return go(d.k); }
+    if (a === "appsetup") { openAppSetup(d.p); return; }
+    if (a === "apptest") { await openAppTest(d.p); return; }
+    if (a === "appsave") {
+      S.appBusy = true;
+      try {
+        await send("/api/apps", {platform:d.p, client_id:$("#app_id").value, client_secret:$("#app_secret").value, config_id:$("#app_config")?.value ?? null, open:$("#app_open")?.checked ?? null}, "PUT");
+        $("#dlg").close();
+        toast("Saved. People can connect now.", "ok");
+        await loadApps();
+      } finally { S.appBusy = false; if (S.tab === "apps") draw(); }
+      return;
+    }
+    if (a === "copytext") { await navigator.clipboard.writeText(d.t); return toast("Copied", "ok"); }
     if (a === "update-now") { await startUpdateWithPopup(); return; }
     if (a === "update-reload") { location.reload(); return; }
-    if (a === "refresh") { await load(); await loadFeedback(); if (S.tab === "users") await loadUsers(); if (S.tab === "updates") await loadUpdate(); if (S.tab === "tools") await loadTools(); if (S.tab === "policy") await loadPolicy(); return toast("Up to date", "ok"); }
+    if (a === "refresh") { await load(); await loadFeedback(); if (S.tab === "users") await loadUsers(); if (S.tab === "apps") await loadApps(); if (S.tab === "updates") await loadUpdate(); if (S.tab === "tools") await loadTools(); if (S.tab === "policy") await loadPolicy(); return toast("Up to date", "ok"); }
     if (a === "upage") { S.upage = Number(d.p); await loadUsers(); return $("#main").scrollTo(0, 0); }
     if (a === "fbfilter") { S.fbStatus = d.k; return loadFeedback(); }
     if (a === "fbset") { await send(`/api/admin/feedback/${d.id}`, {status: d.s}); toast(d.s === "done" ? "Marked done" : "Reopened", "ok"); return loadFeedback(); }
@@ -898,10 +1021,11 @@ document.addEventListener("click", async e => {
   S.tab = fromPath(); draw();
   try { S.me = (await api("/api/auth/me")).user; } catch {}
   await load();
+  if (S.tab === "apps") loadApps();
   if (S.tab === "updates") loadUpdate();
   if (S.tab === "policy") loadPolicy();
   if (S.tab !== "feedback") loadFeedback();   // for the count beside Feedback
-  setInterval(() => { if (!$("#dlg").open && document.visibilityState === "visible") { load(); if (S.tab !== "feedback") loadFeedback(); if (S.tab === "reports") loadReports(); if (S.tab === "updates" && !S.updateBusy && !S.updateTimer) loadUpdate(); if (S.tab === "tools" && !S.toolBusy) loadTools(); if (S.tab === "policy" && !S.policyBusy) loadPolicy(); } }, 30000);
+  setInterval(() => { if (!$("#dlg").open && document.visibilityState === "visible") { load(); if (S.tab !== "feedback") loadFeedback(); if (S.tab === "reports") loadReports(); if (S.tab === "apps" && !S.appsLoading) loadApps(); if (S.tab === "updates" && !S.updateBusy && !S.updateTimer) loadUpdate(); if (S.tab === "tools" && !S.toolBusy) loadTools(); if (S.tab === "policy" && !S.policyBusy) loadPolicy(); } }, 30000);
 })();
 </script>
 </body>

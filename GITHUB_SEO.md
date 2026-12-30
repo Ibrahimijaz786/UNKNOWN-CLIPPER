@@ -10,6 +10,11 @@ Character count: 154 (including spaces and punctuation). Keep the final descript
 
 https://unknownclipping.dpdns.org
 
+## Latest feature update
+
+- **Admin-only posting-app controls:** **Set up** and **Test** now live in **Admin → Connected apps**. Normal users see **Connect** and their connected accounts in **Settings → Connected apps**, with their own **Disconnect** action; server setup and test controls are not shown to them.
+- **YouTube JSON and TXT cookies:** **Settings → YouTube cookies** accepts extractor JSON arrays or `{"cookies":[...]}` objects and Netscape `cookies.txt`. JSON is converted privately to the per-user Netscape file used by yt-dlp; TXT support remains, and saved cookies stay private and take precedence over the server-wide fallback.
+
 ## Recommended GitHub topics
 
 ```text
