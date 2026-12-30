@@ -267,18 +267,19 @@ async function api(path, opt) {
   if (!r.ok) { let d = r.statusText; try { d = (await r.json()).detail || d; } catch {} throw new Error(typeof d === "string" ? d : "Something went wrong"); }
   return r.json();
 }
-const send = (path, body) => api(path, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body ?? {})});
+const send = (path, body, method = "POST") => api(path, {method, headers:{"Content-Type":"application/json"}, body:JSON.stringify(body ?? {})});
 function toast(msg, kind = "") {
   const t = document.createElement("div"); t.className = "toast " + kind; t.textContent = msg;
   $("#toasts").append(t); setTimeout(() => t.remove(), kind === "bad" ? 7000 : 3200);
 }
 
-const S = {tab:"overview", data:null, reports:null, me:null, q:"", filter:"all", sort:"created_at", fb:null, fbStatus:"open", fbFresh:new Set(), tools:null, toolsLoading:false, toolsError:"", toolBusy:false, policy:null, policyLoading:false, policyError:"", policyBusy:false};
+const S = {tab:"overview", data:null, reports:null, me:null, q:"", filter:"all", sort:"created_at", fb:null, fbStatus:"open", fbFresh:new Set(), tools:null, toolsLoading:false, toolsError:"", toolBusy:false, policy:null, policyLoading:false, policyError:"", policyBusy:false, update:null, updateLoading:false, updateError:"", updateBusy:false, updateTimer:null, updateRestarting:false};
 const TABS = {overview:["Overview", "home", "Sign-ups, videos and AI use across this Unknown Clipper server."],
               users:["Users", "users", "Every account. Open one to see how much it uses the AI."],
               feedback:["Feedback", "chat", "Bug reports, feature ideas and other messages from users."],
               reports:["Reports", "video", "Every clip that failed to render, why it failed, and what to try next."],
               activity:["Activity", "clock", "Everything admins have done, newest first."],
+              updates:["Updates", "bolt", "Check GitHub, install a new version and manage automatic updates."],
               policy:["Clipping policy", "shield", "Control who can create clips and their monthly source-video allowance."],
               tools:["Server tools", "bolt", "Install and switch Cloudflare WARP and ClamAV."]};
 const pathFor = t => "/admin" + (t === "overview" ? "" : "/" + t);
@@ -497,6 +498,132 @@ function drawPolicy() {
     <div class="card"><div class="card-head"><div><h2>Account access</h2><p class="sub">Choose Admin, Whitelisted, or Not whitelisted for each account. Whitelist is enforced only when the switch above is on. Admins bypass the non-admin monthly and source-duration limits; built-in server safety caps still apply. Monthly usage is for the current calendar month.</p></div></div>
     <div class="scroll access-scroll"><table class="access-table"><thead><tr><th>Account</th><th>Access</th><th class="num">This month</th></tr></thead><tbody>${rows || `<tr><td colspan="3"><div class="empty">No accounts yet.</div></td></tr>`}</tbody></table></div></div>`;
 }
+async function loadUpdate() {
+  if (S.updateLoading) return;
+  S.updateLoading = true;
+  try {
+    S.update = await api("/api/update");
+    S.updateError = "";
+  } catch (e) {
+    S.updateError = e.message;
+  } finally {
+    S.updateLoading = false;
+    if (S.tab === "updates") {
+      draw();
+      if (S.update?.doing && !S.updateTimer) watchUpdate();
+    }
+  }
+}
+function stopUpdateWatch() {
+  if (S.updateTimer) clearInterval(S.updateTimer);
+  S.updateTimer = null;
+}
+function drawUpdates() {
+  const u = S.update;
+  if (!u) {
+    if (!S.updateLoading && !S.updateError) loadUpdate();
+    return S.updateError ? `<div class="empty"><b>Couldn't load updates</b>${esc(S.updateError)}</div>` : `<div class="empty"><b>Loading updates…</b></div>`;
+  }
+  const found = u.found, busy = !!u.doing || S.updateBusy;
+  const notes = (found?.notes || []).map(n => `<li><b>${esc(n.title)}</b> <small>${esc(n.date || "")}</small></li>`).join("");
+  const state = u.error ? `<span class="pill bad">Update failed</span>`
+    : u.doing ? `<span class="pill warn">${esc(u.doing)}…</span>`
+    : u.restart ? `<span class="pill ok">Restart complete</span>`
+    : found ? `<span class="pill warn">Update available</span>` : `<span class="pill ok">Up to date</span>`;
+  return `<section class="card">
+    <div class="card-head"><div><h2>Unknown Clipper updates</h2><p class="sub">Check GitHub, install a new version, or let Unknown Clipper install it while the server is idle. Your settings, keys, videos and clips are kept.</p></div>${state}</div>
+    <div class="facts">
+      <div><b>${esc(u.version || "unknown")}</b><span>This version</span></div>
+      <div><b>${esc(found?.latest || "—")}</b><span>Latest commit</span></div>
+      <div><b>${esc(found ? (found.behind ?? "—") : "0")}</b><span>Commits behind</span></div>
+    </div>
+    ${found ? `<div style="margin-top:18px"><h3>What’s new</h3>${notes ? `<ul class="help" style="padding-left:20px">${notes}</ul>` : `<p class="help">The release notes are temporarily unavailable; the update can still be installed.</p>`}<a class="lnk" href="${esc(found.url)}" target="_blank" rel="noopener">See every change on GitHub</a></div>` : ""}
+    ${u.error ? `<div class="note" style="margin-top:16px"><b>Update failed:</b> ${esc(u.error)}<br>The previous version was kept when the update could be rolled back.</div>` : ""}
+    ${S.updateError ? `<div class="note" style="margin-top:16px">${esc(S.updateError)}</div>` : ""}
+    ${u.doing ? `<div class="note" style="margin-top:16px"><b>${esc(u.doing)}…</b><br>${esc(u.percent || 0)}% · Keep this page open while the server restarts.</div>` : ""}
+    ${S.updateRestarting ? `<div class="note" style="margin-top:16px"><b>Restarting Unknown Clipper…</b><br>Waiting for the server to answer again. This can take a minute.</div>` : ""}
+    ${u.restart && !u.doing && !u.error ? `<div class="note" style="margin-top:16px"><b>The new version is ready.</b> Reload this page to use it.</div><div class="row" style="margin-top:12px"><button class="btn primary" data-act="update-reload">Reload now</button></div>` : ""}
+    <div class="row" style="margin-top:18px">
+      ${found && u.can && !busy ? `<button class="btn primary" data-act="update-now">${u.error ? "Retry update" : "Update now"}</button>` : ""}
+      ${!u.can && !busy ? `<span class="help">${esc(u.why)}</span>` : ""}
+      <label class="sw" style="margin-left:auto"><input type="checkbox" id="update-auto" ${u.auto ? "checked" : ""} ${busy || (!u.can && !u.auto) ? "disabled" : ""}> Update automatically</label>
+    </div>
+    <p class="help" style="margin-top:12px">${u.can ? "Automatic updates are off by default. When enabled, a waiting update is installed while nothing is recording or being made." : "This checkout cannot update itself safely. Use the manual Git or Docker command for this deployment, or ask the server administrator to check its Git installation and local changes."}</p>
+    ${!u.can ? `<div class="note" style="margin-top:12px"><b>Manual update</b><br><code>git pull &amp;&amp; pip install -r requirements.txt</code><br>With Docker: <code>git pull &amp;&amp; docker compose up -d --build</code></div>` : ""}
+  </section>`;
+}
+function watchUpdate() {
+  if (S.updateTimer) return;
+  let failures = 0, restartPending = false;
+  S.updateRestarting = false;
+  S.updateTimer = setInterval(async () => {
+    if (S.tab !== "updates") { stopUpdateWatch(); return; }
+    try {
+      const r = await fetch("/api/update", {headers:{Accept:"application/json"}});
+      if (r.status === 401 || r.status === 404) { stopUpdateWatch(); location.replace("/app"); return; }
+      if (!r.ok) throw new Error(r.statusText || "The update status is unavailable");
+      const st = await r.json();
+      const wasRestarting = restartPending || S.updateRestarting || failures > 0 || S.update?.restart ||
+        (S.update?.doing || "").startsWith("Restarting") || (st.doing || "").startsWith("Restarting");
+      if ((st.doing || "").startsWith("Restarting") || st.restart) restartPending = true;
+      failures = 0; S.updateRestarting = false; S.update = st; S.updateError = ""; S.updateBusy = false;
+      if (st.error) {
+        stopUpdateWatch(); draw();
+        toast("The update didn't work, so the previous version was kept. " + st.error, "bad");
+        return;
+      }
+      if (st.doing) { draw(); return; }
+      stopUpdateWatch();
+      if (st.restart || wasRestarting) {
+        draw(); toast("Update complete. Reloading…", "ok");
+        setTimeout(() => location.reload(), 700);
+      } else {
+        draw(); toast("Update finished.", "ok"); await loadUpdate();
+      }
+    } catch (e) {
+      // A restart briefly makes /api/update unreachable. Keep trying rather
+      // than declaring failure on the first dropped connection.
+      if ((S.update?.doing || "").startsWith("Restarting") || S.update?.restart) restartPending = true;
+      failures += 1; S.updateBusy = false;
+      if (failures >= 40) {
+        stopUpdateWatch(); S.updateRestarting = false;
+        S.updateError = "Could not confirm the restart. Check the server, then refresh this page.";
+        draw(); toast(S.updateError, "bad");
+      } else {
+        S.updateRestarting = true; draw();
+      }
+    }
+  }, 1500);
+}
+async function startUpdate() {
+  if (S.updateBusy || S.updateTimer) return;
+  S.updateBusy = true; S.updateError = ""; draw();
+  try {
+    const st = await send("/api/update/install", {});
+    S.update = {...(S.update || {}), ...st}; S.updateBusy = false;
+    if (st.error) { draw(); toast("The update didn't start: " + st.error, "bad"); return; }
+    if (st.doing || st.restart) { draw(); watchUpdate(); return; }
+    draw(); toast("No update was needed.", "ok"); await loadUpdate();
+  } catch (e) {
+    S.updateBusy = false; S.updateError = e.message; draw(); toast(e.message, "bad");
+  }
+}
+async function setAutoUpdate(on) {
+  if (S.updateBusy) return;
+  S.updateBusy = true; draw();
+  try {
+    const st = await send("/api/update/auto", {on}, "PUT");
+    S.update = {...(S.update || {}), ...st};
+    toast(on ? "Automatic updates are on." : "Automatic updates are off.", "ok");
+    await loadUpdate();
+    if (on && S.update?.doing) watchUpdate();
+  } catch (e) {
+    toast(e.message, "bad"); await loadUpdate();
+  } finally {
+    S.updateBusy = false;
+    if (S.tab === "updates") draw();
+  }
+}
 function toolCard(t) {
   const busy = S.toolBusy || t.busy, installed = !!t.installed, enabled = !!t.enabled;
   const statusClass = installed && t.active ? "ok" : installed ? "warn" : "";
@@ -531,6 +658,7 @@ function draw() {
      <button class="nav-item" data-act="logout">${ic("signout")}<span class="label">Sign out</span></button>`;
   $("#title").textContent = title; $("#subtitle").textContent = sub;
   $("#actions").innerHTML = `<button class="btn sm" data-act="refresh">Refresh</button>`;
+  if (S.tab === "updates") { $("#view").innerHTML = drawUpdates(); return; }
   if (S.tab === "tools") { $("#view").innerHTML = drawTools(); return; }
   if (S.tab === "policy") { $("#view").innerHTML = drawPolicy(); return; }
   if (S.tab === "feedback") { if (!S.fb && !S.fbLoading) { S.fbLoading = true; loadFeedback().finally(() => S.fbLoading = false); } $("#view").innerHTML = drawFeedback(); return; }
@@ -547,8 +675,10 @@ async function load() {
 function go(tab, push = true) {
   if (tab !== S.tab) S.fbFresh.clear();
   S.tab = tab; if (push && location.pathname !== pathFor(tab)) history.pushState(null, "", pathFor(tab));
+  if (tab !== "updates") stopUpdateWatch();
   if (tab === "feedback") loadFeedback();
   if (tab === "reports") loadReports();
+  if (tab === "updates") loadUpdate();
   if (tab === "policy") loadPolicy();
   if (tab === "tools") loadTools();
   draw(); $("#main").scrollTo(0, 0);
@@ -590,6 +720,7 @@ function confirmDialog(title, text, okLabel, danger) {
 let qTimer = null;
 document.addEventListener("input", e => { if (e.target.id === "q") { S.q = e.target.value; S.upage = 1; clearTimeout(qTimer); qTimer = setTimeout(loadUsers, 250); } });
 document.addEventListener("change", async e => {
+  if (e.target.id === "update-auto") { await setAutoUpdate(e.target.checked); return; }
   const select = e.target.closest("select[data-act='policy-access']");
   if (!select || S.policyBusy) return;
   const id = select.dataset.id, access = select.value;
@@ -620,7 +751,9 @@ document.addEventListener("click", async e => {
   const a = b.dataset.act, d = b.dataset;
   try {
     if (a === "tab") { e.preventDefault(); return go(d.k); }
-    if (a === "refresh") { await load(); await loadFeedback(); if (S.tab === "users") await loadUsers(); if (S.tab === "tools") await loadTools(); if (S.tab === "policy") await loadPolicy(); return toast("Up to date", "ok"); }
+    if (a === "update-now") { await startUpdate(); return; }
+    if (a === "update-reload") { location.reload(); return; }
+    if (a === "refresh") { await load(); await loadFeedback(); if (S.tab === "users") await loadUsers(); if (S.tab === "updates") await loadUpdate(); if (S.tab === "tools") await loadTools(); if (S.tab === "policy") await loadPolicy(); return toast("Up to date", "ok"); }
     if (a === "upage") { S.upage = Number(d.p); await loadUsers(); return $("#main").scrollTo(0, 0); }
     if (a === "fbfilter") { S.fbStatus = d.k; return loadFeedback(); }
     if (a === "fbset") { await send(`/api/admin/feedback/${d.id}`, {status: d.s}); toast(d.s === "done" ? "Marked done" : "Reopened", "ok"); return loadFeedback(); }
@@ -691,9 +824,10 @@ document.addEventListener("click", async e => {
   S.tab = fromPath(); draw();
   try { S.me = (await api("/api/auth/me")).user; } catch {}
   await load();
+  if (S.tab === "updates") loadUpdate();
   if (S.tab === "policy") loadPolicy();
   if (S.tab !== "feedback") loadFeedback();   // for the count beside Feedback
-  setInterval(() => { if (!$("#dlg").open && document.visibilityState === "visible") { load(); if (S.tab !== "feedback") loadFeedback(); if (S.tab === "reports") loadReports(); if (S.tab === "tools" && !S.toolBusy) loadTools(); if (S.tab === "policy" && !S.policyBusy) loadPolicy(); } }, 30000);
+  setInterval(() => { if (!$("#dlg").open && document.visibilityState === "visible") { load(); if (S.tab !== "feedback") loadFeedback(); if (S.tab === "reports") loadReports(); if (S.tab === "updates" && !S.updateBusy && !S.updateTimer) loadUpdate(); if (S.tab === "tools" && !S.toolBusy) loadTools(); if (S.tab === "policy" && !S.policyBusy) loadPolicy(); } }, 30000);
 })();
 </script>
 </body>

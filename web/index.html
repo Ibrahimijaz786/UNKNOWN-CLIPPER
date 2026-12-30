@@ -3021,49 +3021,6 @@ async function openFeedback(kind = "bug", context = "") {
   if (context) { try { await navigator.clipboard.writeText(context); toast("The problem is copied. Paste it in your message.", "ok"); } catch {} }
   window.open(url, "_blank", "noopener");
 }
-// while Unknown Clipper updates itself: say what it is doing, and load the page again once the new version answers
-function updShow(doing, pct) {
-  let el = $("#updcard");
-  if (!el) {
-    el = document.createElement("div"); el.id = "updcard"; el.className = "updcard";
-    el.innerHTML = `<div class="updbox" role="status" aria-live="polite"><h2>Updating Unknown Clipper</h2><p></p><div class="updbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><small></small></div>`;
-    document.body.appendChild(el);
-  }
-  el.querySelector("p").textContent = doing + "…";
-  el.querySelector("i").style.width = pct + "%";
-  el.querySelector(".updbar").setAttribute("aria-valuenow", pct);
-  el.querySelector("small").textContent = pct + "% · Your videos and settings stay as they are.";
-}
-function updHide() { $("#updcard")?.remove(); clearInterval(S.updTimer); S.updTimer = null; }
-function updWatch() {
-  if (S.updTimer) return;
-  let gone = false, pct = 5, doing = "Getting ready";
-  updShow(doing, pct);
-  S.updTimer = setInterval(async () => {
-    let st;
-    try { const r = await fetch("/api/update", {headers: {"Accept": "application/json"}}); if (!r.ok) throw 0; st = await r.json(); }
-    catch { gone = true; pct = Math.min(97, pct + 1); return updShow("Restarting Unknown Clipper", pct); }
-    if (gone) { updShow("Done", 100); clearInterval(S.updTimer); return setTimeout(() => location.reload(), 700); }
-    if (st.error) { updHide(); return toast("The update didn't work, so Unknown Clipper stayed on this version. " + st.error, "bad"); }
-    if (!st.doing) { updHide(); return; }
-    doing = st.doing; pct = Math.max(pct, st.percent || 0);
-    pct = Math.min((st.percent || pct) + 12, pct + 1);          // keeps moving inside a long step, never past the next
-    updShow(doing, pct);
-  }, 1500);
-}
-function updateHow() {
-  const up = S.status?.update, d = $("#formdlg"); if (!up || d.open) return;
-  const ai = "Update this Unknown Clipper folder to the latest version from GitHub (git pull), keep my .env and data folder as they are, install any new requirements, and restart Unknown Clipper. Read AGENTS.md first: if this folder's path is long or inside a temporary or assistant workspace, ask me before moving it to a short folder like C:\\unknown-clipper, and never delete anything without asking.";
-  const cmd = (label, text) => `<h3>${label}</h3><div class="cmd"><code>${esc(text)}</code><button class="btn sm" type="button" data-act="copytext" data-t="${esc(text)}">${ic("copy")}Copy</button></div>`;
-  d.innerHTML = `<form method="dialog" class="dlg upd"><h2>${up.restart ? "The new version is ready" : "A new version of Unknown Clipper is out"}</h2>
-    <p class="help">${up.restart ? "The new files are already in the Unknown Clipper folder. <b>Close Unknown Clipper and start it again</b> to use them." : `You're on <b>${esc(up.current)}</b>. ${up.behind ? `${up.behind} update${up.behind === 1 ? " has" : "s have"} been added since.` : "Newer changes have been added since."}`} Your settings, keys and clips stay as they are.</p>
-    ${up.notes.length ? `<ul>${up.notes.map(n => `<li>${esc(n.title)} <small>${esc(n.date)}</small></li>`).join("")}</ul>` : ""}
-    ${up.restart ? "" : cmd("Ask your AI coding assistant (Claude, Cursor, Copilot...)", ai) + cmd("Or run it yourself, in the Unknown Clipper folder", "git pull && pip install -r requirements.txt")}
-    <p class="sub">${up.restart ? "" : "Then stop Unknown Clipper and start it again. With Docker, run <code>git pull && docker compose up -d --build</code> instead. "}<a class="lnk" href="${esc(up.url)}" target="_blank" rel="noopener">See every change on GitHub</a></p>
-    <div class="dlg-foot"><button class="btn" value="later">Remind me next version</button>${S.status.updater?.can ? `<button class="btn" value="ok">Close</button><button class="btn primary" type="button" data-act="updnow" autofocus>Update now</button>` : `<button class="btn primary" value="ok" autofocus>Got it</button>`}</div></form>`;
-  d.onclose = () => { if (d.returnValue === "later") { try { localStorage.setItem("unknown-clipper_update_seen", up.latest); } catch {} drawShell(); } };
-  d.returnValue = "ok"; d.showModal();
-}
 function greeting() { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }
 let lastInd = null;
 addEventListener("resize", () => { lastInd = null; const i = $("#utabs .ind"); if (i) i.remove(); moveInd(); });   // where the orange pill was, so it can slide from there to the new tab
@@ -3150,14 +3107,12 @@ function drawShell() {  const nav = (v, icon, label, extra = "") => `<button cla
   const up = S.status.update;
   let upSeen = "";
   try { upSeen = localStorage.getItem("unknown-clipper_update_seen") || ""; } catch {}
-  const upd = S.status.updater;
-  if (upd?.doing) updWatch();
   const done = S.status.updated;
   let doneSeen = "";
   try { doneSeen = localStorage.getItem("unknown-clipper_updated_seen") || ""; } catch {}
   const upBar = done && done.version !== doneSeen ? `<div class="vb ok" role="status">${ic("check")}<span><b>Unknown Clipper is updated</b> to the latest version (${esc(done.version)}).</span><button class="btn sm primary" data-act="updseen">Got it</button></div>`
-    : up && !upd?.doing && up.latest !== upSeen ? `<div class="vb" role="status">${ic("up")}<span>${up.restart ? "<b>The new version is downloaded.</b> Close Unknown Clipper and start it again to use it." : `A new version of Unknown Clipper is out${up.behind ? `: <b>${up.behind} update${up.behind === 1 ? "" : "s"}</b> since yours` : ""}.`}</span>
-    ${upd?.can ? `<button class="btn sm primary" data-act="updnow">Update now</button><button class="btn sm" data-act="updhow">What's new</button>` : `<button class="btn sm primary" data-act="updhow">${up.restart ? "What's new" : "How to update"}</button>`}<button class="btn sm ghost" data-act="updlater" aria-label="Hide until the next version">Later</button></div>` : "";
+    : up && up.latest !== upSeen ? `<div class="vb" role="status">${ic("up")}<span>${up.restart ? "<b>The new version is downloaded.</b> Open Admin → Updates to restart or review it." : `A new version of Unknown Clipper is out${up.behind ? `: <b>${up.behind} update${up.behind === 1 ? "" : "s"}</b> since yours` : ""}.`}</span>
+    <button class="btn sm primary" data-act="updateadmin">Admin → Updates</button><button class="btn sm ghost" data-act="updlater" aria-label="Hide until the next version">Later</button></div>` : "";
   const toolBar = S.status.no_ffmpeg ? `<div class="vb" role="alert">${ic("warn")}<span><b>Unknown Clipper can't make clips yet: ffmpeg isn't installed on this computer.</b> Open a terminal, run <code>winget install Gyan.FFmpeg</code> (Mac: <code>brew install ffmpeg</code>, Linux: <code>sudo apt install ffmpeg</code>), then close Unknown Clipper and start it again.</span></div>` : "";
   const aiBar = !toolBar && S.status.ai?.problem && me && S.view !== "usage" ? `<div class="vb" role="status">${ic("warn")}<span><b>Your AI isn't answering.</b> ${esc(S.status.ai.problem)} Your clips can't be picked until this is fixed.</span><button class="btn sm primary" data-act="go" data-v="usage">Open AI</button></div>` : "";
   const diskBar = !toolBar && S.status.disk_full && S.view !== "settings" ? `<div class="vb" role="alert">${ic("warn")}<span><b>The drive Unknown Clipper saves to is almost full, so it can't take new videos.</b> Free up space on it, or move Unknown Clipper's folder to a bigger drive.</span>${me?.is_admin ? `<button class="btn sm primary" data-act="go" data-v="settings" data-tab="storage">Open Storage</button>` : ""}</div>` : "";
@@ -3321,7 +3276,7 @@ const WN = [
   {ic: "plug", t: "MCP access for your own clips", tag: "New", d: "Standard users can create a personal token in Settings → MCP access for AI clients. It covers clipper status, jobs and SRT export only — never AI provider settings or keys. Tokens are shown once, stored as hashes, and can be revoked at any time."},
   {ic: "shield", t: "Malware protection on uploads", tag: "New", d: "Every uploaded video, the admin's included, must prove it really is a video before clipping starts: program and archive disguises are refused by their first bytes, the container inside must match the file name, a real video stream must be found, and the file is virus-scanned with ClamAV on the server. Harmful files are refused and deleted."},
   {ic: "chart", t: "Admin panel & Reports", tag: "New", d: "Admins get an overview of sign-ups, videos and AI use, plus Users and Feedback. The Reports tab lists every clip that failed to render, why it failed, and what to try next."},
-  {ic: "up", t: "One-click updates", tag: "New", d: "Settings, Updates looks for a new version on GitHub every minute. Press Update now, or switch on automatic updates and it installs itself while nothing is recording or being made. Your settings, keys, videos and clips are kept."},
+  {ic: "up", t: "One-click updates", tag: "New", d: "Admin → Updates looks for a new version on GitHub every minute. Press Update now, or switch on automatic updates and it installs itself while nothing is recording or being made. Your settings, keys, videos and clips are kept."},
 ];
 const wnList = () => WN.filter(x => !x.post || !postSoon());
 const WN_ART = {
@@ -6327,8 +6282,7 @@ const setTabs = () => [
   ["mcp", "MCP access", "lock", "Tokens for AI clients to manage only your clips"],
   ["apps", "Connected apps", "plug", "Where your clips get posted"],
   ...(S.status.user?.is_admin ? [["speech", "Speech models", "chat", "The languages Unknown Clipper can hear"],
-                                  ["storage", "Storage", "folder", "Where videos and clips are kept"],
-                                  ["updates", "Updates", "up", "Get new versions"]] : []),
+                                  ["storage", "Storage", "folder", "Where videos and clips are kept"]] : []),
   ...(S.status.user?.is_admin && S.status.accounts === false ? [["app", "App", "plug", "Open Unknown Clipper from an icon"]] : [])];
 
 // ============================================================ Manage: Social Media Stats Dashboard
@@ -6697,15 +6651,6 @@ async function drawSettings() {
           <button class="btn ghost" data-act="go" data-v="schedule">${ic("chart")}See the schedule</button></div>
         <div class="row" style="margin-top:22px"><button class="btn" data-act="reschedwaiting">${ic("clock")}Re-time waiting posts</button></div>
         <p class="help" style="margin-top:8px">Moves every post that is still waiting onto the times above, three a day from the next free slot. Posts that already went out are left alone.</p></section>`;
-    }
-    if (tab === "updates") {
-      const u = await api("/api/update");
-      if (gen !== S.setGen) return;
-      body.innerHTML = `<section class="set-sec"><h2>Updates</h2><p class="help">Unknown Clipper looks for a new version on GitHub every minute. Updating keeps your settings, keys, videos and clips.</p>
-        <dl class="kv"><div><dt>This version</dt><dd>${esc(u.version || "unknown")}</dd></div><div><dt>Newer version</dt><dd>${u.found ? `<span class="pill warn">Available</span>` : `<span class="pill ok">${ic("check")}You're up to date</span>`}</dd></div></dl>
-        ${u.found && u.can ? `<div class="row" style="margin:14px 0"><button class="btn primary" data-act="updnow">Update now</button></div>` : ""}
-        <label class="sw" style="margin-top:16px"><input type="checkbox" id="upd_auto" ${u.auto ? "checked" : ""} ${u.can || u.auto ? "" : "disabled"}>Update automatically</label>
-        <p class="help" style="margin-top:8px">${u.can ? "When it's on, a new version is installed by itself while nothing is recording or being made, and Unknown Clipper restarts. Off by default." : esc(u.why)}</p></section>`;
     }
     if (tab === "speech") {
       const r = await api("/api/speech");
@@ -7121,15 +7066,6 @@ document.addEventListener("change", async e => {
   if (t.hasAttribute("data-caption-toggle")) {
     if (t.id === "o_captions") t.dataset.overridden = "true";
     syncCaptionStyle(t);
-  }
-  if (t.id === "upd_auto") {
-    try {
-      const st = await send("/api/update/auto", {on: t.checked}, "PUT");
-      toast(t.checked ? "Unknown Clipper will update by itself." : "Automatic updates are off.", "ok");
-      if (t.checked && (await api("/api/update")).found && st.can) updWatch();      // one is waiting: it starts now
-    }
-    catch (err) { t.checked = !t.checked; toast(err.message, "bad"); }
-    return;
   }
   if (t.id === "audience_tz") {
     try {
@@ -7593,13 +7529,7 @@ document.addEventListener("click", async e => {
       document.body.innerHTML = `<div class="updcard"><div class="updbox"><h2>Unknown Clipper is closed</h2><p>Click the Unknown Clipper icon to open it again. You can close this window.</p></div></div>`;
       return;
     }
-    if (a === "updhow") return updateHow();
-    if (a === "updnow") {
-      if ($("#formdlg").open) $("#formdlg").close();
-      b.disabled = true;
-      const st = await send("/api/update/install", {});
-      S.status.updater = st; drawShell(); return updWatch();
-    }
+    if (a === "updhow" || a === "updateadmin" || a === "updnow") { location.href = "/admin/updates"; return; }
     if (a === "updlater") { try { localStorage.setItem("unknown-clipper_update_seen", S.status.update?.latest || ""); } catch {} return drawShell(); }
     if (a === "storopen") { await send("/api/storage/open"); return; }
     if (a === "storchange") { S.storOpen = !S.storOpen; S.storNew = ""; return drawSettings(); }

@@ -223,7 +223,8 @@ class Gate:
                 return m
 
         is_open = path in PAGES or any(path.startswith(p) for p in OPEN)
-        admin_area = path == "/admin" or path.startswith(("/admin/", "/api/admin/"))
+        update_area = path == "/api/update" or path.startswith("/api/update/")
+        admin_area = path == "/admin" or path.startswith(("/admin/", "/api/admin/")) or update_area
         if config.ACCOUNTS:
             cookie = req.cookies.get(auth.COOKIE, "")
             user = auth._sess.get(auth._h(cookie)) if cookie and not admin_area else None      # remembered: no database, no thread hop
@@ -623,7 +624,11 @@ def update_install(request: Request):
     ok, why = updates.can_install()
     if not ok:
         raise HTTPException(409, why)
-    updates.install_soon()
+    if not updates.install_soon():
+        current = updates.state()
+        if current["doing"]:
+            return current
+        raise HTTPException(409, "Another update is already running.")
     return updates.state()
 
 

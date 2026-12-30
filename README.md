@@ -269,7 +269,7 @@ Everything Unknown Clipper keeps is in one folder: videos, clips, recordings, cr
 
 ## Updating
 
-Unknown Clipper checks GitHub once a minute while it runs. When a newer version is out, the dashboard shows a notice within a minute or two (no restart needed), with the version from `VERSION` and what changed. Press **Update now** on the notice to install it in place, or switch on **Settings → Updates → Update automatically** (off by default). It waits until nothing is recording or being made and keeps the old version if the new one cannot start.
+Unknown Clipper checks GitHub once a minute while it runs. When a newer version is out, the dashboard shows a notice within a minute or two (no restart needed), with the version from `VERSION` and what changed. Open **Admin → Updates** to press **Update now** or switch on **Update automatically** (off by default). It waits until nothing is recording or being made and keeps the old version if the new one cannot start.
 
 Changed Unknown Clipper's code yourself? It still updates: your changes are saved first and put back on top of the new version. If they do not fit, or the new version cannot start, it runs the new version without them and the dashboard tells you where they are. Your `.env`, keys and clips are not touched. Only the two commit ids are sent to GitHub; set `UNKNOWN_CLIPPER_UPDATE_CHECK=0` to turn the check off.
 

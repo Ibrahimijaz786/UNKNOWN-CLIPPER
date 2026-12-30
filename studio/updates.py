@@ -10,7 +10,7 @@ sent. The owner sees a notice in the dashboard within a minute or two, with no r
     UNKNOWN_CLIPPER_UPDATE_BRANCH   which branch (default: main)
     UNKNOWN_CLIPPER_UPDATE_CHECK=0  never look
 
-The owner can also update from the dashboard (**Update now**), or switch on **Update automatically** (off by default).
+The owner can also update from **Admin → Updates** (**Update now**), or switch on **Update automatically** (off by default).
 Updating is `git pull`, then the requirements if they changed, then Unknown Clipper starts itself again. It only happens while
 nothing is recording or making clips, and if the new version can't start, the old one is put back."""
 import json
@@ -133,7 +133,7 @@ def latest():
 
 
 # ---------------------------------------------------------------- updating from the dashboard
-_inst = {"doing": "", "error": "", "failed": ""}    # what the update is doing now, why the last one failed, and which one
+_inst = {"doing": "", "error": "", "failed": "", "restart": False}  # current step, last error, failed target and restart state
 _idle = lambda: True                                 # noqa: E731 - set by the server: is nothing recording or being made?
 _inst_lock = threading.Lock()
 
@@ -240,6 +240,7 @@ def display_version() -> str:
 def state() -> dict:
     ok, why = can_install()
     return {"can": ok, "why": why, "auto": auto_on(), "doing": _inst["doing"], "error": _inst["error"],
+            "restart": _inst["restart"],
             "percent": next((n for start, n in STEPS if _inst["doing"].startswith(start)), 0),
             "version": display_version()}
 
@@ -292,13 +293,16 @@ def _restart():
     os._exit(0)
 
 
-def install():
-    """Update now. One at a time; waits for recordings and videos to finish before restarting."""
-    if not _inst_lock.acquire(blocking=False):
-        return
+def _install_locked():
+    """Run one update while the caller holds ``_inst_lock``.
+
+    The lock is claimed before a background worker is started.  That makes a
+    double-click, the automatic updater and a manual update compete for one
+    worker instead of leaving a second worker with a stuck progress label.
+    """
     target = (_state["result"] or {}).get("latest", "")
     try:
-        _inst.update(error="", doing="Getting ready")
+        _inst.update(error="", doing="Getting ready", restart=False)
         ok, why = can_install()
         if not ok:
             raise RuntimeError(why)
@@ -310,17 +314,52 @@ def install():
             while not _idle():
                 time.sleep(10)
             time.sleep(2)
+            _inst["restart"] = True
             _restart()
+        # With auto-reload, _restart() returns after asking the reloader to
+        # restart.  Otherwise a successful exec never returns to this process.
         _inst["doing"] = ""
-    except Exception as e:  # noqa: BLE001
-        _inst.update(doing="", error=str(e)[:300], failed=target)
+    except Exception as e:  # noqa: BLE001 - the admin page must see the reason
+        _inst.update(doing="", error=str(e)[:300], failed=target, restart=False)
+
+
+def _install_worker():
+    try:
+        _install_locked()
     finally:
+        # ``install_soon`` acquires the lock before creating this thread.
+        # Python's primitive Lock may be released by this different thread.
         _inst_lock.release()
 
 
+def install():
+    """Run an update synchronously; return False if another one owns the lock."""
+    if not _inst_lock.acquire(blocking=False):
+        return False
+    try:
+        _install_locked()
+    finally:
+        _inst_lock.release()
+    return True
+
+
 def install_soon():
-    _inst.update(error="", doing="Getting ready")
-    threading.Thread(target=install, daemon=True).start()
+    """Queue one update and return whether a worker was started.
+
+    Claiming the lock here, rather than inside the new thread, closes the race
+    where two requests both set ``doing`` and then one thread returns without
+    clearing it.  The HTTP route can therefore report a real busy state.
+    """
+    if _inst["doing"] or not _inst_lock.acquire(blocking=False):
+        return False
+    _inst.update(error="", doing="Getting ready", restart=False)
+    try:
+        threading.Thread(target=_install_worker, daemon=True).start()
+    except Exception:
+        _inst_lock.release()
+        _inst.update(doing="", error="Could not start the update worker.", restart=False)
+        raise
+    return True
 
 
 def start(idle=None):
