@@ -3260,32 +3260,49 @@ const WN_VER = "1.2";                 // the same string as config.RELEASE on th
 const WN_TITLE = "Welcome to Unknown Clipper";
 // post: only shown to people who can post from Unknown Clipper yet
 const WN = [
-  {ic: "warn", t: "A working AI key is needed", tag: "Important", d: "Without one Unknown Clipper makes no clips and records nothing. It no longer picks moments by sound — add a key on the AI page to start."},
-  {ic: "scissors", t: "A much better clipper", tag: "New", d: "Better clipping logic in three passes: moments are scored, each one is cut like an editor on exact sentences, then an independent judge verifies it. The editor's score stays the clip's score, highlights must actually be spoken, and near-duplicates are removed."},
-  {ic: "crown", t: "Max 70+ bangers only", tag: "New", d: "Want only proven hits? Bangers / Max 70+ keeps just clips scoring 70 and up, with your own score and length settings on top. Balanced harvests everything decent, More takes even more, and every clip shows its score so you can see what was kept and why."},
-  {ic: "clock", t: "Auto Schedule", tag: "New", d: "Turn it on and the AI picks the three best times of the day to post, up to 3 times a day. New clips fill the Schedule page for you — move or pause anything there at any time."},
-  {ic: "users", t: "Target audience options", tag: "New", d: "In Settings, Auto Schedule, choose who the times are for — US Eastern, Central, Mountain, Pacific, Alaska or Hawaii. Clips then land in your audience's morning, afternoon and evening, not by the server's clock."},
-  {ic: "discord", t: "UNKNOWN CLIPPER Discord bot", tag: "New", d: "Link Discord to your website account with /link, check /status for website up or down, users, jobs, AI and disk, start a job with /addjob, see /myjobs and /errors — and get automatic alerts when a job errors or the site goes down or comes back."},
-  {ic: "copy", t: "Many AI providers at once", tag: "New", d: "Save keys for several providers at the same time — switching provider never erases another provider's key. If one stops answering, Unknown Clipper switches to the next working one by itself. Status lights are re-checked every 30 minutes, and only models proven to work with your key are listed."},
-  {ic: "film", t: "10 new caption styles", tag: "New", d: "Spotlight Gold, Acid Pop, Pulse Clash, Porcelain Pill, Highlighter, Depth Titan, Ink Loop, Cyber Halo, Cover Issue and Cinema 24 — plus the classic styles, layouts and hook presets in the Styles tab."},
-  {ic: "radio", t: "Clip streams live", tag: "New", d: "Record Twitch, Kick and YouTube streams and clip them while they run or afterwards. Replays work too, from a link or your own video files."},
-  {ic: "chat", t: "More languages", tag: "New", d: "Pick the spoken language and the caption language for a video or a streamer — including Hinglish (Roman Urdu/Hindi), Urdu, Hindi, Spanish and more."},
-  {ic: "bolt", t: "Faster on very long videos", tag: "New", d: "Scoring and verification now run in parallel batches instead of one part at a time, so even 20-hour-plus streams finish far faster."},
-  {ic: "down", t: "WARP download rescue", tag: "New", d: "If YouTube blocks or slows this server down, downloads retry through other routes and a Cloudflare WARP tunnel by themselves instead of failing — WARP can also be switched on per job. Routes that worked last time go first, and YouTube's own transcript is used when it has one, so long videos are not re-transcribed for hours."},
-  {ic: "lock", t: "Secured backend", tag: "New", d: "Passwords are kept only as salted scrypt hashes and login sessions only as hashes — never in plain text. Session cookies are HttpOnly and Secure, pages send strict security headers, requests are size-capped, AI keys stay private to each account, and the admin panel remains admin-only."},
-  {ic: "plug", t: "MCP access for your own clips", tag: "New", d: "Standard users can create a personal token in Settings → MCP access for AI clients. It covers clipper status, jobs and SRT export only — never AI provider settings or keys. Tokens are shown once, stored as hashes, and can be revoked at any time."},
-  {ic: "shield", t: "Malware protection on uploads", tag: "New", d: "Every uploaded video, the admin's included, must prove it really is a video before clipping starts: program and archive disguises are refused by their first bytes, the container inside must match the file name, a real video stream must be found, and the file is virus-scanned with ClamAV on the server. Harmful files are refused and deleted."},
-  {ic: "chart", t: "Admin panel & Reports", tag: "New", d: "Admins get an overview of sign-ups, videos and AI use, plus Users and Feedback. The Reports tab lists every clip that failed to render, why it failed, and what to try next."},
-  {ic: "up", t: "One-click updates", tag: "New", d: "Admin → Updates looks for a new version on GitHub every minute. Press Update now, or switch on automatic updates and it installs itself while nothing is recording or being made. Your settings, keys, videos and clips are kept."},
+  {ic: "warn", v: "1.0", t: "A working AI key is needed", tag: "Important", d: "Without one Unknown Clipper makes no clips and records nothing. It no longer picks moments by sound — add a key on the AI page to start."},
+  {ic: "scissors", v: "1.0", t: "A much better clipper", tag: "New", d: "Better clipping logic in three passes: moments are scored, each one is cut like an editor on exact sentences, then an independent judge verifies it. The editor's score stays the clip's score, highlights must actually be spoken, and near-duplicates are removed."},
+  {ic: "crown", v: "1.0", t: "Max 70+ bangers only", tag: "New", d: "Want only proven hits? Bangers / Max 70+ keeps just clips scoring 70 and up, with your own score and length settings on top. Balanced harvests everything decent, More takes even more, and every clip shows its score so you can see what was kept and why."},
+  {ic: "clock", v: "1.0", t: "Auto Schedule", tag: "New", d: "Turn it on and the AI picks the three best times of the day to post, up to 3 times a day. New clips fill the Schedule page for you — move or pause anything there at any time."},
+  {ic: "users", v: "1.0", t: "Target audience options", tag: "New", d: "In Settings, Auto Schedule, choose who the times are for — US Eastern, Central, Mountain, Pacific, Alaska or Hawaii. Clips then land in your audience's morning, afternoon and evening, not by the server's clock."},
+  {ic: "discord", v: "1.0", t: "UNKNOWN CLIPPER Discord bot", tag: "New", d: "Link Discord to your website account with /link, check /status for website up or down, users, jobs, AI and disk, start a job with /addjob, see /myjobs and /errors — and get automatic alerts when a job errors or the site goes down or comes back."},
+  {ic: "copy", v: "1.0", t: "Many AI providers at once", tag: "New", d: "Save keys for several providers at the same time — switching provider never erases another provider's key. If one stops answering, Unknown Clipper switches to the next working one by itself. Status lights are re-checked every 30 minutes, and only models proven to work with your key are listed."},
+  {ic: "film", v: "1.0", t: "10 new caption styles", tag: "New", d: "Spotlight Gold, Acid Pop, Pulse Clash, Porcelain Pill, Highlighter, Depth Titan, Ink Loop, Cyber Halo, Cover Issue and Cinema 24 — plus the classic styles, layouts and hook presets in the Styles tab."},
+  {ic: "radio", v: "1.0", t: "Clip streams live", tag: "New", d: "Record Twitch, Kick and YouTube streams and clip them while they run or afterwards. Replays work too, from a link or your own video files."},
+  {ic: "chat", v: "1.0", t: "More languages", tag: "New", d: "Pick the spoken language and the caption language for a video or a streamer — including Hinglish (Roman Urdu/Hindi), Urdu, Hindi, Spanish and more."},
+  {ic: "bolt", v: "1.0", t: "Faster on very long videos", tag: "New", d: "Scoring and verification now run in parallel batches instead of one part at a time, so even 20-hour-plus streams finish far faster."},
+  {ic: "down", v: "1.0", t: "WARP download rescue", tag: "New", d: "If YouTube blocks or slows this server down, downloads retry through other routes and a Cloudflare WARP tunnel by themselves instead of failing — WARP can also be switched on per job. Routes that worked last time go first, and YouTube's own transcript is used when it has one, so long videos are not re-transcribed for hours."},
+  {ic: "lock", v: "1.0", t: "Secured backend", tag: "New", d: "Passwords are kept only as salted scrypt hashes and login sessions only as hashes — never in plain text. Session cookies are HttpOnly and Secure, pages send strict security headers, requests are size-capped, AI keys stay private to each account, and the admin panel remains admin-only."},
+  {ic: "plug", v: "1.2", t: "MCP access for your own clips", tag: "New", d: "Standard users can create a personal token in Settings → MCP access for AI clients. It covers clipper status, jobs and SRT export only — never AI provider settings or keys. Tokens are shown once, stored as hashes, and can be revoked at any time."},
+  {ic: "shield", v: "1.0", t: "Malware protection on uploads", tag: "New", d: "Every uploaded video, the admin's included, must prove it really is a video before clipping starts: program and archive disguises are refused by their first bytes, the container inside must match the file name, a real video stream must be found, and the file is virus-scanned with ClamAV on the server. Harmful files are refused and deleted."},
+  {ic: "chart", v: "1.0", t: "Admin panel & Reports", tag: "New", d: "Admins get an overview of sign-ups, videos and AI use, plus Users and Feedback. The Reports tab lists every clip that failed to render, why it failed, and what to try next."},
+  {ic: "up", v: "1.0", t: "One-click updates", tag: "New", d: "Admin → Updates looks for a new version on GitHub every minute. Press Update now, or switch on automatic updates and it installs itself while nothing is recording or being made. Your settings, keys, videos and clips are kept."},
+  {ic: "cog", v: "1.2", t: "Server tools, managed by admins", tag: "New", d: "Admins can check, install and remove ClamAV and Cloudflare WARP, and switch the upload virus scan on or off — from Admin → Server tools, no terminal needed."},
+  {ic: "sliders", v: "1.2", t: "Edit clips by the word in Studio", tag: "New", d: "Remove or restore cuts on the original clip's timeline — the original render is never overwritten — then export the finished edit with its captions (SRT, XML or MP4) for your editor."},
+  {ic: "chart", v: "1.2", t: "A virality score on every clip", tag: "New", d: "Clips now carry a Viral score out of 100 next to their star rating, so likely hits stand out before posting. Clips made by hand can be scored on request too."},
 ];
 const wnList = () => WN.filter(x => !x.post || !postSoon());
+const wnNum = v => String(v || "").split(".").map(x => parseInt(x, 10) || 0);
+const wnCmp = (a, b) => { const A = wnNum(a), B = wnNum(b); for (let i = 0; i < Math.max(A.length, B.length); i++) { const d = (A[i] || 0) - (B[i] || 0); if (d) return d; } return 0; };
+// Only this update's cards in the pop-up: newer than the last version this visitor saw
+// (a fresh visitor gets this version's cards only — never the whole history from the start).
+function wnPopupList(force) {
+  const pool = wnList().filter(x => wnCmp(x.v || "1.0", WN_VER) <= 0);
+  const thisVer = pool.filter(x => (x.v || "1.0") === WN_VER);
+  if (force) return thisVer;
+  let seen = null;
+  try { seen = localStorage.getItem("wn_seen"); } catch {}
+  if (!seen) return thisVer;
+  const delta = pool.filter(x => wnCmp(x.v || "1.0", seen) > 0);
+  return delta.length ? delta : thisVer;
+}
 const WN_ART = {
   styles: `<div class="wa-phones"><i class="wa-ph"><b class="wa-cap a">THIS IS</b></i><i class="wa-ph mid"><b class="wa-hook">BIG MOMENT</b><b class="wa-cap b">INSANE</b></i><i class="wa-ph"><b class="wa-cap c">no way</b></i></div>`,
   play: `<div class="wa-phones"><i class="wa-ph play"><span class="wa-tri"></span><b class="wa-cap a">WAIT</b><span class="wa-bar"><i></i></span></i></div>`,
   cam: `<div class="wa-game"><span class="wa-hud"></span><span class="wa-cam"><i></i></span></div>`,
   lang: `<div class="wa-langs"><span>Hinglish</span><span>English</span><span dir="rtl">اردو</span><span>हिंदी</span><span>Español</span></div>`,
 };
-const updRows = () => wnList().map(x => x.art
+const updRows = (list) => (list || wnList()).map(x => x.art
   ? `<div class="wn-big"><div class="wn-art ${x.art}">${WN_ART[x.art] || ""}</div><div class="wn-big-t"><h3><span class="wn-ic">${ic(x.ic)}</span>${esc(x.t)}${x.tag ? `<em>${esc(x.tag)}</em>` : ""}</h3><p>${esc(x.d)}</p></div></div>`
   : `<div class="wn-tile"><span class="wn-ic">${ic(x.ic)}</span><div><h3>${esc(x.t)}${x.tag ? `<em>${esc(x.tag)}</em>` : ""}</h3><p>${esc(x.d)}</p></div></div>`).join("");
 // the pills above the Home heading: GTA live now, and connecting a posting account
@@ -3369,10 +3386,12 @@ const updatesPage = () => `<div class="wn-page"><div class="wn-hero"><span class
 function whatsNewOnce(force, after) {   // the pop-up, once per release; `after` runs once it is closed
   const then = () => after && after();
   if (!force) { try { if (localStorage.getItem("wn_seen") === WN_VER) return then(); } catch { return then(); } }
+  const cards = wnPopupList(force);
+  if (!cards.length) { try { localStorage.setItem("wn_seen", WN_VER); } catch {} return then(); }   // nothing tagged new in this version: stay quiet
   const d = $("#formdlg"); if (d.open) return;
-  d.innerHTML = `<form method="dialog" class="dlg wn-dlg"><div class="wn-hero"><span class="wn-k">${ic("bolt")}${esc(WN_TITLE)}</span><h2>What's new in Unknown Clipper</h2>
-      <p>An improved version of PeakCut — a better clipper, Auto Schedule, a Discord bot, many AI providers at once and much more. Scroll to see all ${wnList().length} things inside.</p><button class="wn-x" value="ok" aria-label="Close">${ic("x")}</button></div>
-    <div class="wn-body"><div class="wn-grid">${updRows()}</div></div>
+  d.innerHTML = `<form method="dialog" class="dlg wn-dlg"><div class="wn-hero"><span class="wn-k">${ic("bolt")}${esc(WN_TITLE)}</span><h2>What's new in Unknown Clipper ${esc(WN_VER)}</h2>
+      <p>New in this update: scroll to see the ${cards.length} new thing${cards.length === 1 ? "" : "s"} inside.</p><button class="wn-x" value="ok" aria-label="Close">${ic("x")}</button></div>
+    <div class="wn-body"><div class="wn-grid">${updRows(cards)}</div></div>
     <div class="dlg-foot wn-foot"><button class="btn ghost sm" value="see">See all on one page ${ic("arrowr")}</button><button class="btn primary" value="ok" autofocus>Got it</button></div></form>`;
   d.onclose = () => { if (d.open) return; const v = d.returnValue; d.innerHTML = ""; try { localStorage.setItem("wn_seen", WN_VER); } catch {}
     if (v === "see") go("updates"); else then(); };
