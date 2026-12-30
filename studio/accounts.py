@@ -497,6 +497,11 @@ def set_yt_cookies(text) -> dict:
     if len(text) > YT_COOKIES_MAX:
         raise ValueError("Those cookies are too big to save here. A JSON or cookies.txt export is usually only a few thousand characters.")
     stripped = text.lstrip("\ufeff \t\r\n")
+    lowered = stripped.lower()
+    if stripped.startswith("<") or "</textarea>" in lowered or "<svg" in lowered:
+        # A page copied by accident (view-source, devtools, a chat snippet): never treat it as cookies, and
+        # never let one stray tabbed line inside it slip through the Netscape parser below.
+        raise ValueError("That looks like page HTML, not a cookies file. Nothing was saved. Paste your cookies JSON/TXT instead.")
     if stripped.startswith(("{", "[")):
         try:
             data = json.loads(stripped)

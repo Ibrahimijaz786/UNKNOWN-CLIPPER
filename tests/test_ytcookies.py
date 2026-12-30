@@ -104,6 +104,21 @@ class YtCookiesTests(unittest.TestCase):
                     accounts.set_yt_cookies(bad)
             self.assertFalse(accounts.yt_cookies_status()["has"])   # nothing half-saved
 
+    def test_html_page_code_is_rejected_and_saved_cookies_kept(self):
+        # The settings box filled with a copied chunk of the page itself: it must never be saved as cookies,
+        # not even the one well-formed tabbed line hiding inside it, and good cookies saved before stay put.
+        html = ('<p class="help" id="ytc_status">Pasting or loading a file saves automatically.</p>\n'
+                '<div class="row"><button class="btn" data-act="ytc-pick">'
+                '<svg viewBox="0 0 256 256"><path d="M1,2"/></svg>Load</button></div>')
+        sneaky = "<div>\n.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSID\tabc123\n</div>"
+        with ctx.as_user(self.uid):
+            accounts.set_yt_cookies(GOOD)
+            before = Path(accounts.user_yt_cookiefile()).read_bytes()
+            for bad in (html, sneaky):
+                with self.assertRaises(ValueError):
+                    accounts.set_yt_cookies(bad)
+                self.assertEqual(Path(accounts.user_yt_cookiefile()).read_bytes(), before)
+
     def test_oversized_is_rejected(self):
         with ctx.as_user(self.uid):
             with self.assertRaises(ValueError):

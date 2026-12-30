@@ -338,16 +338,17 @@ class VersionTests(unittest.TestCase):
         import studio
         from studio import config as cfg
         version_file = (Path(__file__).parent.parent / "VERSION").read_text().strip()
-        self.assertEqual(version_file, "1.4.1")
-        self.assertEqual(cfg.RELEASE, "1.4.1")
-        self.assertEqual(studio.__version__, "1.4.1")
+        self.assertEqual(version_file, "1.4.2")
+        self.assertEqual(cfg.RELEASE, "1.4.2")
+        self.assertEqual(studio.__version__, "1.4.2")
         html = (Path(__file__).parent.parent / "web" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('const WN_VER = "1.4.1"', html)
+        self.assertIn('const WN_VER = "1.4.2"', html)
         for title in ("A layout that follows the speaker", "Auto style: the AI picks the look",
                       "Music under your clips", "Russian speech and Vietnamese captions"):
             self.assertIn(f'v: "1.4", t: "{title}"', html)
         for title in ("YouTube cookies save themselves", "Follow, Auto style and Studio fixes"):
             self.assertIn(f'v: "1.4.1", t: "{title}"', html)
+        self.assertIn('v: "1.4.2", t: "The cookies box refuses page HTML"', html)
 
 
 if __name__ == "__main__":
