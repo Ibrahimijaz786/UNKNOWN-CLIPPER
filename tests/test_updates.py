@@ -1,11 +1,14 @@
 """Regression tests for the background Update now worker."""
+import subprocess
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from contextlib import ExitStack, contextmanager
 from unittest import mock
 
-from studio import updates
+from studio import config, updates
 
 
 class ImmediateThread:
@@ -100,6 +103,86 @@ class UpdateWorkerTests(unittest.TestCase):
             self.assertFalse(lock.locked())
             self.assertEqual(calls, [1])
 
+
+
+# ---------------------------------------------------------- hand-made changes survive an update
+
+def _run_git(cwd, *args):
+    r = subprocess.run(["git", "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", *args],
+                       cwd=cwd, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise AssertionError(f"git {' '.join(args)} failed: {r.stderr}")
+    return r.stdout.strip()
+
+
+class PreserveLocalTests(unittest.TestCase):
+    """A copy changed by hand can update from the page: the changes are backed up and put back, never thrown away."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="uc-update-test-")
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.origin = root / "origin.git"
+        self.work = root / "work"
+        _run_git(root, "init", "--bare", "-b", "main", str(self.origin))
+        _run_git(root, "clone", str(self.origin), str(self.work))
+        (self.work / "a.txt").write_text("a1\n", encoding="utf-8")
+        (self.work / "b.txt").write_text("b1\n", encoding="utf-8")
+        (self.work / "requirements.txt").write_text("httpx\n", encoding="utf-8")
+        (self.work / ".gitignore").write_text("backups/\n", encoding="utf-8")   # as in the real repository
+        _run_git(self.work, "add", "-A")
+        _run_git(self.work, "commit", "-m", "v1")
+        _run_git(self.work, "push", "origin", "main")
+        self.v1 = _run_git(self.work, "rev-parse", "HEAD")
+        self.patches = [
+            mock.patch.object(config, "ROOT", self.work),
+            mock.patch.object(updates, "RUNNING", self.v1),
+            mock.patch.object(updates, "_starts_ok", return_value=None),
+            mock.patch.object(updates, "_inst", {"doing": "", "error": "", "failed": "", "restart": False, "note": "", "uptodate": False}),
+        ]
+        for p in self.patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _upstream(self, fname, text):
+        """Advance origin by one commit changing one file, then put this copy back on v1 (like a deployed server)."""
+        (self.work / fname).write_text(text, encoding="utf-8")
+        _run_git(self.work, "add", "-A")
+        _run_git(self.work, "commit", "-m", "v2")
+        _run_git(self.work, "push", "origin", "main")
+        _run_git(self.work, "reset", "--hard", self.v1)
+
+    def _preserved(self):
+        return _run_git(self.work, "branch", "--list", "preserved/*")
+
+    def test_changed_files_are_preserved_and_put_back(self):
+        self._upstream("a.txt", "a2\n")
+        (self.work / "b.txt").write_text("b-local\n", encoding="utf-8")   # changed by hand
+        if not Path("/.dockerenv").exists():                               # Docker copies update from outside
+            self.assertTrue(updates.can_install()[0])
+        self.assertTrue(updates._download())
+        self.assertEqual((self.work / "a.txt").read_text(encoding="utf-8"), "a2\n")        # new version in
+        self.assertEqual((self.work / "b.txt").read_text(encoding="utf-8"), "b-local\n")    # hand-made change back
+        self.assertIn("preserved/", self._preserved())
+        backups = list((self.work / "backups").glob("*_preupdate"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / "b.txt").read_text(encoding="utf-8"), "b-local\n")   # and in the backup folder
+        self.assertEqual(_run_git(self.work, "status", "--porcelain"), "")                  # tree clean afterwards
+
+    def test_conflicting_change_is_kept_safe_and_new_version_stands(self):
+        self._upstream("a.txt", "a-upstream\n")
+        (self.work / "a.txt").write_text("a-local\n", encoding="utf-8")    # the same line, changed by hand
+        self.assertTrue(updates._download())
+        self.assertEqual((self.work / "a.txt").read_text(encoding="utf-8"), "a-upstream\n")  # new version, no conflict markers
+        self.assertIn("preserved/", self._preserved())                                       # the change is not lost
+        self.assertIn("saved", updates._inst["note"])
+        self.assertEqual(_run_git(self.work, "status", "--porcelain"), "")
+
+    def test_clean_copy_updates_as_before(self):
+        self._upstream("a.txt", "a2\n")
+        self.assertTrue(updates._download())
+        self.assertEqual((self.work / "a.txt").read_text(encoding="utf-8"), "a2\n")
+        self.assertEqual(self._preserved(), "")
 
 if __name__ == "__main__":
     unittest.main()

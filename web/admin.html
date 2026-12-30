@@ -544,12 +544,12 @@ function drawUpdates() {
     ${S.updateRestarting ? `<div class="note" style="margin-top:16px"><b>Restarting Unknown Clipper…</b><br>Waiting for the server to answer again. This can take a minute.</div>` : ""}
     ${u.restart && !u.doing && !u.error ? `<div class="note" style="margin-top:16px"><b>The new version is ready.</b> Reload this page to use it.</div><div class="row" style="margin-top:12px"><button class="btn primary" data-act="update-reload">Reload now</button></div>` : ""}
     <div class="row" style="margin-top:18px">
-      ${found && u.can && !busy ? `<button class="btn primary" data-act="update-now">${u.error ? "Retry update" : "Update now"}</button>` : ""}
+      ${u.can && !busy ? `<button class="btn primary" data-act="update-now">${u.error ? "Retry update" : "Update now"}</button>` : ""}
       ${!u.can && !busy ? `<span class="help">${esc(u.why)}</span>` : ""}
       <label class="sw" style="margin-left:auto"><input type="checkbox" id="update-auto" ${u.auto ? "checked" : ""} ${busy || (!u.can && !u.auto) ? "disabled" : ""}> Update automatically</label>
     </div>
-    <p class="help" style="margin-top:12px">${u.can ? "Automatic updates are off by default. When enabled, a waiting update is installed while nothing is recording or being made." : "This checkout cannot update itself safely. Use the manual Git or Docker command for this deployment, or ask the server administrator to check its Git installation and local changes."}</p>
-    ${!u.can ? `<div class="note" style="margin-top:12px"><b>Manual update</b><br><code>git pull &amp;&amp; pip install -r requirements.txt</code><br>With Docker: <code>git pull &amp;&amp; docker compose up -d --build</code></div>` : ""}
+    ${u.note && !u.doing ? `<div class="note" style="margin-top:12px">${esc(u.note)}</div>` : ""}
+    ${u.can ? `<p class="help" style="margin-top:12px">Automatic updates are off by default. When enabled, a waiting update is installed while nothing is recording or being made. Files changed by hand are backed up first, so nothing is lost.</p>` : ""}
   </section>`;
 }
 function watchUpdate() {
@@ -606,6 +606,79 @@ async function startUpdate() {
     draw(); toast("No update was needed.", "ok"); await loadUpdate();
   } catch (e) {
     S.updateBusy = false; S.updateError = e.message; draw(); toast(e.message, "bad");
+  }
+}
+/* ---------- update pop-up: the whole process, step by step, while it runs ---------- */
+const UPD_STEPS = ["Getting ready", "Waiting", "Backing up", "Downloading", "Installing", "Putting your changed files back", "Checking", "Restarting"];
+let updTimer = null, updSaw = false, updDown = false;
+function updStepIndex(doing) {
+  if (!doing) return -1;
+  for (let i = 0; i < UPD_STEPS.length; i++) if (doing.startsWith(UPD_STEPS[i])) return i;
+  return -1;
+}
+function drawUpdatePopup(st, final) {
+  const d = $("#dlg"), doing = (st && st.doing) || "";
+  const idx = final ? UPD_STEPS.length : Math.max(0, updStepIndex(doing));
+  const steps = UPD_STEPS.map((s, i) => {
+    const done = final ? !st?.error : i < idx, now = !final && i === idx;
+    const mark = done ? "\u2713 " : now ? "\u25cf " : "";
+    return `<li style="${now ? "font-weight:700" : done ? "" : "opacity:.5"}">${mark}${esc(s)}</li>`;
+  }).join("");
+  const msg = st?.error ? `<div class="note" style="margin-top:14px"><b>Update failed:</b> ${esc(st.error)}<br>The previous version was kept when the update could be rolled back.</div>`
+    : final && st?.uptodate ? `<p class="help" style="margin-top:14px">Unknown Clipper is already up to date \u2014 nothing needed changing.</p>`
+    : final ? `<p class="help" style="margin-top:14px">The new version is installed and Unknown Clipper has restarted.</p>`
+    : updDown ? `<p class="help" style="margin-top:14px">Restarting Unknown Clipper\u2026 the server will be back in a moment. Keep this pop-up open.</p>`
+    : doing ? `<p class="help" style="margin-top:14px"><b>${esc(doing)}\u2026</b> ${esc(st?.percent || 0)}%</p>`
+    : `<p class="help" style="margin-top:14px">Getting started\u2026</p>`;
+  const note = st?.note ? `<p class="help" style="margin-top:10px">${esc(st.note)}</p>` : "";
+  d.innerHTML = `<div class="dlg"><h2>${final && st?.error ? "Update didn\u2019t finish" : final ? "Unknown Clipper updated" : "Updating Unknown Clipper"}</h2>
+    <ol style="margin:14px 0 0;padding-left:22px;line-height:1.9">${steps}</ol>${msg}${note}
+    <div class="dlg-foot">${final && !st?.error && !st?.uptodate ? `<button class="btn primary" data-act="update-reload">Reload page</button>` : ""}
+      <button class="btn" data-act="closedlg">${final ? "Close" : "Close (the update keeps running)"}</button></div></div>`;
+}
+function stopUpdPoll() { if (updTimer) clearInterval(updTimer); updTimer = null; }
+async function pollUpdatePopup() {
+  const d = $("#dlg");
+  if (!d.open) { stopUpdPoll(); return; }
+  try {
+    const r = await fetch("/api/update", {headers: {Accept: "application/json"}});
+    if (!r.ok) throw new Error("unavailable");
+    const st = await r.json();
+    updDown = false;
+    if (st.doing) updSaw = true;
+    if (st.doing) { S.update = st; drawUpdatePopup(st, false); return; }
+    if (updSaw || st.error) {
+      stopUpdPoll(); S.update = st; draw(); drawUpdatePopup(st, true);
+      if (st.error) toast("The update didn't work, so the previous version was kept. " + st.error, "bad");
+      else loadUpdate();
+      return;
+    }
+    drawUpdatePopup(st, false);            // clicked, but the worker has not shown a step yet
+  } catch (e) {
+    updDown = true;                        // the server is restarting: stay open and keep trying
+    if (d.open) drawUpdatePopup(S.update || {}, false);
+  }
+}
+async function startUpdateWithPopup() {
+  if (S.updateBusy || updTimer) return;
+  const d = $("#dlg");
+  updSaw = false; updDown = false;
+  drawUpdatePopup({doing: "Getting ready"}, false);
+  if (!d.open) d.showModal();
+  if (!S._updCloseWired) {
+    S._updCloseWired = true;
+    d.addEventListener("close", () => { stopUpdPoll(); if (S.update?.doing && !S.updateTimer) watchUpdate(); });
+  }
+  S.updateBusy = true;
+  try {
+    const st = await send("/api/update/install", {});
+    S.update = {...(S.update || {}), ...st}; S.updateBusy = false;
+    if (st.error) { draw(); drawUpdatePopup(st, true); return; }
+    updTimer = setInterval(pollUpdatePopup, 1200);
+    pollUpdatePopup();
+  } catch (e) {
+    S.updateBusy = false;
+    draw(); drawUpdatePopup({error: e.message}, true);
   }
 }
 async function setAutoUpdate(on) {
@@ -751,7 +824,7 @@ document.addEventListener("click", async e => {
   const a = b.dataset.act, d = b.dataset;
   try {
     if (a === "tab") { e.preventDefault(); return go(d.k); }
-    if (a === "update-now") { await startUpdate(); return; }
+    if (a === "update-now") { await startUpdateWithPopup(); return; }
     if (a === "update-reload") { location.reload(); return; }
     if (a === "refresh") { await load(); await loadFeedback(); if (S.tab === "users") await loadUsers(); if (S.tab === "updates") await loadUpdate(); if (S.tab === "tools") await loadTools(); if (S.tab === "policy") await loadPolicy(); return toast("Up to date", "ok"); }
     if (a === "upage") { S.upage = Number(d.p); await loadUsers(); return $("#main").scrollTo(0, 0); }

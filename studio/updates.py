@@ -133,7 +133,7 @@ def latest():
 
 
 # ---------------------------------------------------------------- updating from the dashboard
-_inst = {"doing": "", "error": "", "failed": "", "restart": False}  # current step, last error, failed target and restart state
+_inst = {"doing": "", "error": "", "failed": "", "restart": False, "note": "", "uptodate": False}  # step, last error, failed target, restart state, outcome note
 _idle = lambda: True                                 # noqa: E731 - set by the server: is nothing recording or being made?
 _inst_lock = threading.Lock()
 
@@ -198,12 +198,19 @@ def updated():
     return shown
 
 
-def _git(*args, timeout=300) -> str:
+def _git_out(*args, timeout=300) -> str:
+    """git's standard output exactly as printed (not stripped: porcelain status lines start with a meaningful space)."""
     r = subprocess.run(["git", *args], cwd=config.ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                       timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0",
+                       "GIT_AUTHOR_NAME": "Unknown Clipper", "GIT_AUTHOR_EMAIL": "updates@unknown-clipper.local",
+                       "GIT_COMMITTER_NAME": "Unknown Clipper", "GIT_COMMITTER_EMAIL": "updates@unknown-clipper.local"})
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or "git failed")
-    return r.stdout.strip()
+    return r.stdout
+
+
+def _git(*args, timeout=300) -> str:
+    return _git_out(*args, timeout=timeout).strip()
 
 
 def can_install():
@@ -211,20 +218,20 @@ def can_install():
     if not ON:
         return False, "Update checks are switched off on this copy."
     if Path("/.dockerenv").exists():
-        return False, "This copy runs in Docker. Update it with: git pull && docker compose up -d --build"
+        return False, "This copy runs in Docker, so it is updated from outside Unknown Clipper, not from this page."
     if not current() or not shutil.which("git"):
-        return False, "This copy wasn't installed with git, so it can't update itself. Download the new version from GitHub."
+        return False, "This copy wasn't installed with git, so it can't update itself from this page. Download the new version from GitHub instead."
     try:
         if _git("rev-parse", "--abbrev-ref", "HEAD", timeout=30) != BRANCH:
             return False, f"This folder is on another branch than {BRANCH}, so it is left alone."
-        if _git("status", "--porcelain", "--untracked-files=no", timeout=60):
-            return False, "Files in the Unknown Clipper folder were changed by hand, so updating by itself could lose them."
+        # Files changed by hand no longer block the update: _preserve_local() backs them up and commits them to a
+        # preserved/<date> branch before the pull, then _merge_back() puts them back on the new version.
     except (RuntimeError, OSError, subprocess.SubprocessError):
         return False, "git didn't answer in the Unknown Clipper folder."
     return True, ""
 
 
-STEPS = (("Getting ready", 8), ("Waiting", 12), ("Downloading", 30), ("Installing", 55), ("Checking", 75), ("Restarting", 90))
+STEPS = (("Getting ready", 8), ("Waiting", 12), ("Backing up", 18), ("Downloading", 30), ("Installing", 55), ("Putting", 68), ("Checking", 75), ("Restarting", 90))
 
 
 def display_version() -> str:
@@ -240,7 +247,7 @@ def display_version() -> str:
 def state() -> dict:
     ok, why = can_install()
     return {"can": ok, "why": why, "auto": auto_on(), "doing": _inst["doing"], "error": _inst["error"],
-            "restart": _inst["restart"],
+            "restart": _inst["restart"], "note": _inst.get("note", ""), "uptodate": bool(_inst.get("uptodate")),
             "percent": next((n for start, n in STEPS if _inst["doing"].startswith(start)), 0),
             "version": display_version()}
 
@@ -254,27 +261,109 @@ def _starts_ok():
         raise RuntimeError("The new version did not start, so the one you had was kept.")
 
 
+def _abort_merge():
+    """Best-effort: leave no half-merged tree behind (a no-op when no merge is in progress)."""
+    try:
+        _git("merge", "--abort", timeout=60)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _changed_files() -> list:
+    """Tracked files changed by hand in this folder. Untracked files are left alone, and data/, keys and
+    settings never appear here: .gitignore keeps them out of git, so an update can never touch them."""
+    out = []
+    for line in _git_out("status", "--porcelain", "--untracked-files=no", timeout=60).splitlines():
+        p = line[3:].strip() if len(line) > 3 else ""
+        if " -> " in p:                             # a rename: keep the new name
+            p = p.split(" -> ", 1)[1].strip()
+        p = p.strip('"')                            # git quotes paths with odd characters
+        if p:
+            out.append(p)
+    return out
+
+
+def _preserve_local() -> str:
+    """Hand-made changes are committed to a preserved/<date> branch and copied to backups/<date>_preupdate/,
+    then the folder is put back to the last downloaded version so the pull can run. Returns the branch name, or
+    "" when nothing was changed by hand. Nothing is thrown away: the branch and the backup folder keep the changes."""
+    if not _changed_files():
+        return ""
+    _inst["doing"] = "Backing up your changed files"
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    branch = f"preserved/{ts}"
+    dest = config.ROOT / "backups" / f"{ts}_preupdate"
+    dest.mkdir(parents=True, exist_ok=True)
+    for rel in _changed_files():
+        src = config.ROOT / rel
+        if src.is_file():
+            dst = dest / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    (dest / "status.txt").write_text(_git("status", "--porcelain", "--untracked-files=no", timeout=60) + "\n", encoding="utf-8")
+    try:
+        (dest / "changes.diff").write_text(_git("diff", "HEAD", timeout=120), encoding="utf-8")
+    except (RuntimeError, OSError):
+        pass                                        # the copied files and the branch already hold the changes
+    _git("checkout", "-b", branch, timeout=60)
+    _git("add", "-u", timeout=60)
+    _git("-c", "user.name=Unknown Clipper", "-c", "user.email=updates@unknown-clipper.local", "commit",
+         "--quiet", "-m", f"Local changes preserved before the {ts} update (kept safe, nothing lost)")
+    _git("checkout", BRANCH, timeout=60)
+    _git("reset", "--hard", "HEAD", timeout=60)
+    _inst["note"] = f"Your changed files were backed up to backups/{ts}_preupdate before updating, just in case."
+    return branch
+
+
+def _merge_back(branch: str) -> bool:
+    """Put the preserved hand-made changes back on top of the new version. True when they are back in place
+    (or there were none). On a conflict the merge is aborted and the new version stands alone; the changes stay
+    safe on the preserved branch and in the backup folder, and the pop-up says where they are."""
+    if not branch:
+        return True
+    _inst["doing"] = "Putting your changed files back"
+    r = subprocess.run(["git", "merge", "--no-edit", branch], cwd=config.ROOT, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=300,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0",
+                            "GIT_AUTHOR_NAME": "Unknown Clipper", "GIT_AUTHOR_EMAIL": "updates@unknown-clipper.local",
+                            "GIT_COMMITTER_NAME": "Unknown Clipper", "GIT_COMMITTER_EMAIL": "updates@unknown-clipper.local"})
+    if r.returncode != 0:
+        _abort_merge()
+        _inst["note"] = ("Your changed files could not be put back on their own, so the new version was installed without them. "
+                         f"They are saved in the backup folder from before the update and on the {branch} branch.")
+        return False
+    _inst["note"] = (_inst.get("note", "") + " They are back in place on the new version.").strip()
+    return True
+
+
 def _download():
     """Fetch the new version and what it needs. Puts the old one back if anything fails. True when something changed."""
     old = _git("rev-parse", "HEAD", timeout=30)
+    branch = _preserve_local()
     _inst["doing"] = "Downloading the new version"
-    _git("pull", "--ff-only", "--quiet")
+    try:
+        _git("pull", "--quiet", timeout=600)        # a merge, not --ff-only: a copy that kept its changed files can update again next time
+    except Exception:
+        _abort_merge()
+        raise
     new = _git("rev-parse", "HEAD", timeout=30)
-    if new == old:
+    if new == old and not branch:
         return new != RUNNING                       # already downloaded earlier: only a restart is left
     try:
-        if _git("diff", "--name-only", old, new, "--", "requirements.txt", timeout=60):
+        if new != old and _git("diff", "--name-only", old, new, "--", "requirements.txt", timeout=60):
             _inst["doing"] = "Installing what it needs"
             r = subprocess.run([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"], cwd=config.ROOT,
                                capture_output=True, text=True, timeout=1800)
             if r.returncode != 0:
                 raise RuntimeError("Installing the requirements failed: " + (r.stderr or "").strip()[-200:])
+        _merge_back(branch)
         _inst["doing"] = "Checking the new version"
         _starts_ok()
     except Exception:
-        _git("reset", "--keep", old)                # back to the version that works; keeps anything changed by hand
+        _abort_merge()
+        _git("reset", "--keep", old)                # back to the version that works; the preserved branch still holds any hand-made changes
         raise
-    return True
+    return new != RUNNING
 
 
 def _restart():
@@ -302,7 +391,7 @@ def _install_locked():
     """
     target = (_state["result"] or {}).get("latest", "")
     try:
-        _inst.update(error="", doing="Getting ready", restart=False)
+        _inst.update(error="", doing="Getting ready", restart=False, note="", uptodate=False)
         ok, why = can_install()
         if not ok:
             raise RuntimeError(why)
@@ -316,6 +405,8 @@ def _install_locked():
             time.sleep(2)
             _inst["restart"] = True
             _restart()
+        else:
+            _inst["uptodate"] = True                # downloaded already: the running code is the latest
         # With auto-reload, _restart() returns after asking the reloader to
         # restart.  Otherwise a successful exec never returns to this process.
         _inst["doing"] = ""
@@ -352,7 +443,7 @@ def install_soon():
     """
     if _inst["doing"] or not _inst_lock.acquire(blocking=False):
         return False
-    _inst.update(error="", doing="Getting ready", restart=False)
+    _inst.update(error="", doing="Getting ready", restart=False, note="", uptodate=False)
     try:
         threading.Thread(target=_install_worker, daemon=True).start()
     except Exception:
