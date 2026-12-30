@@ -140,5 +140,25 @@ class YtCookiesTests(unittest.TestCase):
         self.assertIsNone(accounts.user_yt_cookiefile("bad id!"))       # malformed: no crash
 
 
+class YtCookiesUiTests(unittest.TestCase):
+    """The settings box wiring (web/index.html): grey hint hides on click, autosave on every
+    write, JSON files allowed, and the saved-count note refreshes without a reload."""
+
+    def setUp(self):
+        self.html = (Path(__file__).parent.parent / "web" / "index.html").read_text(encoding="utf-8")
+
+    def test_hint_text_hides_on_click_and_returns_when_empty(self):
+        self.assertIn("#ytc_text::placeholder", self.html)               # grey hint text
+        self.assertIn('ta.addEventListener("focus"', self.html)          # click/focus hides it
+        self.assertIn("if (!ta.value) ta.placeholder = ph;", self.html)  # blur restores it when empty
+
+    def test_autosave_on_every_write_and_json_files_allowed(self):
+        self.assertIn('ta.addEventListener("input", scheduleSave)', self.html)  # saves as you write/paste
+        self.assertIn('accept=".json,.txt', self.html)                            # JSON (and TXT) files
+        self.assertIn("saveCookies(true)", self.html)                             # a loaded file saves at once
+        self.assertIn("jsonIncomplete", self.html)                                # half-typed JSON waits quietly
+        self.assertIn('id="ytc_note"', self.html)                                 # saved-count note can refresh
+
+
 if __name__ == "__main__":
     unittest.main()

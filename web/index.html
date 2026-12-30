@@ -232,6 +232,7 @@ img.avatar.ring{background:transparent}
 :where(input:not([type=checkbox],[type=radio],[type=file],[type=range]),select,textarea):focus{background:#fff;border-color:var(--brand)}
 input:not([type=checkbox],[type=radio],[type=range]):focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 input::placeholder,textarea::placeholder{color:var(--faint)}
+#ytc_text::placeholder{color:var(--faint);opacity:1}
 textarea{height:auto;padding:10px 12px;resize:vertical}
 label.f{display:flex;flex-direction:column;gap:7px;font-size:12px;color:var(--dim);font-weight:600}
 label.sw{display:flex;align-items:center;gap:12px;cursor:pointer;color:var(--text);font-weight:600}
@@ -6826,10 +6827,10 @@ async function drawSettings() {
         : "<b>No cookies saved.</b> Your downloads sign in with the server's shared cookies, if the server has any.";
       body.innerHTML = `<section class="set-sec"><h2>YouTube cookies</h2>
         <p class="help">YouTube sometimes refuses this server's downloads with &ldquo;sign in to confirm you're not a bot&rdquo;. To get past that, save your own YouTube sign-in here: export your cookies from youtube.com in your browser, or load a JSON export from a cookie extractor. Both <b>JSON and Netscape cookies.txt</b> files are accepted; JSON is converted privately for downloads. They are used only for <b>your</b> downloads and live clips, they stay private on this server, and they are never shown back to you.</p>
-        <div class="note" style="margin-top:14px">${ic(r.has ? "check" : "shield")}<span>${saved}</span></div>
+        <div class="note" style="margin-top:14px">${ic(r.has ? "check" : "shield")}<span id="ytc_note">${saved}</span></div>
         <label class="f" style="margin-top:18px"><span>Your cookies JSON or TXT</span>
           <textarea id="ytc_text" rows="9" spellcheck="false" autocomplete="off" placeholder="Paste JSON or Netscape cookies.txt content&#10;[&#10;  { &quot;domain&quot;: &quot;.youtube.com&quot;, &quot;name&quot;: &quot;SID&quot;, &quot;value&quot;: &quot;...&quot; }&#10;]</textarea></label>
-        <p class="help" id="ytc_status" style="margin-top:6px" role="status">Pasting or loading a file saves automatically.</p>
+        <p class="help" id="ytc_status" style="margin-top:6px" role="status">Writing, pasting or loading a JSON/TXT file saves automatically.</p>
         <p class="help" style="margin-top:6px">Paste the whole JSON or TXT file. Saving replaces any cookies you saved before; removing them goes back to the server's shared sign-in.</p>
         <div class="row" style="margin-top:14px"><button class="btn" data-act="ytc-pick">${ic("folder")}Load JSON or TXT\u2026</button>
           <button class="btn primary" data-act="ytc-save">${ic("check")}Save cookies</button>
@@ -6839,24 +6840,41 @@ async function drawSettings() {
       if (ta) {
         let saveTimer = null;
         const looksLikeHtml = (s) => { const t = s.trimStart().toLowerCase(); return t.startsWith("<") || t.includes("</textarea>") || t.includes("<svg"); };
-        const saveCookies = async () => {
-          const content = ta.value;
-          if (!content.trim()) { if (status) status.textContent = "Pasting or loading a file saves automatically."; return; }
+        const jsonIncomplete = (s) => { const t = s.trim().replace(/^\uFEFF/, ""); if (!t.startsWith("[") && !t.startsWith("{")) return false; try { JSON.parse(t); return false; } catch { return true; } };
+        const txtIncomplete = (s) => { const t = s.trimStart(); if (t.startsWith("[") || t.startsWith("{")) return false; const lines = s.split(/\r?\n/).filter(l => l.trim() && !l.trimStart().startsWith("#")); return lines.length > 0 && lines[lines.length - 1].split("\t").length < 6; };
+        const saveCookies = async (fromFile = false) => {
+          const content = ta.value, snapshot = content;
+          if (!content.trim()) { if (status) status.textContent = "Writing, pasting or loading a JSON/TXT file saves automatically."; return; }
           if (looksLikeHtml(content)) {   // a page copied by accident: clear it, save nothing, and say so at the box
             ta.value = "";
             if (status) status.textContent = "That was page HTML, not cookies — cleared it. Nothing was saved; paste your cookies JSON/TXT instead.";
             toast("That looked like page HTML, not a cookies file. Nothing was saved.", "bad");
             return;
           }
+          if (jsonIncomplete(content) || txtIncomplete(content)) {
+            if (status) status.textContent = "That doesn't look complete yet — keep writing/pasting, it saves automatically as soon as it does.";
+            return;
+          }
           if (status) status.textContent = "Saving…";
           try {
             const r = await send("/api/settings/yt-cookies", {content});
+            const note = $("#ytc_note");
+            if (note) { const when = r.updated ? new Date(r.updated * 1000).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
+              note.innerHTML = r.has ? `<b>${r.count} cookies saved</b>${when ? ` · updated ${when}` : ""}.` + (r.youtube ? "" : " None of them look like YouTube's — export them from youtube.com, not another site.") : "<b>No cookies saved.</b> Your downloads sign in with the server's shared cookies, if the server has any."; }
+            if (ta.value !== snapshot) { if (status) status.textContent = "Unsaved changes…"; scheduleSave(); return; }
             if (status) status.textContent = r.has ? `Saved ${r.count} cookies · ${new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}. Your downloads now sign in as you.` : "Saved.";
-            toast(r.has ? `Saved ${r.count} cookies. Your downloads now sign in as you.` : "Cookies saved.", "ok");
-          } catch (err) { if (status) status.textContent = "Could not save: " + err.message; toast(err.message, "bad"); }
+            if (fromFile) toast(r.has ? `Saved ${r.count} cookies. Your downloads now sign in as you.` : "Cookies saved.", "ok");
+          } catch (err) {
+            if (fromFile) toast(err.message, "bad");
+            if (status) status.textContent = "Could not save yet: " + err.message + (fromFile ? "" : " Saved cookies unchanged — fix the text and it saves automatically.");
+          }
         };
-        const scheduleSave = () => { clearTimeout(saveTimer); if (status) status.textContent = "Unsaved changes…"; saveTimer = setTimeout(saveCookies, 900); };
+        const scheduleSave = () => { clearTimeout(saveTimer); if (status) status.textContent = "Unsaved changes…"; saveTimer = setTimeout(() => saveCookies(false), 600); };
         ta.addEventListener("input", scheduleSave);
+        ta.addEventListener("change", scheduleSave);
+        const ph = ta.placeholder;   // grey hint text: gone the moment the box is clicked, back when it is left empty
+        ta.addEventListener("focus", () => { ta.placeholder = ""; });
+        ta.addEventListener("blur", () => { if (!ta.value) ta.placeholder = ph; });
         if (fi) fi.addEventListener("change", async () => {
           const f = fi.files && fi.files[0];
           if (f) {
@@ -6866,7 +6884,7 @@ async function drawSettings() {
                 ta.value = "";
                 if (status) status.textContent = "That file looks like a web page, not cookies — cleared it. Nothing was saved; load a cookies JSON/TXT instead.";
                 toast(f.name + " looks like a web page, not a cookies file. Nothing was saved.", "bad");
-              } else { ta.value = txt; toast("Loaded " + f.name + ". Saving it now…", "ok"); scheduleSave(); }
+              } else { ta.value = txt; saveCookies(true); }
             }
             catch { toast("That file couldn't be read as text.", "bad"); }
           }
@@ -7626,6 +7644,8 @@ document.addEventListener("click", async e => {
     if (a === "ytc-save") {
       const ta = $("#ytc_text"), content = ta ? ta.value : "";
       if (!content.trim()) return toast("Paste your cookies or choose a JSON/TXT file first, then save.", "bad");
+      const tc = content.trim().replace(/^\uFEFF/, "");
+      if (tc.startsWith("[") || tc.startsWith("{")) { try { JSON.parse(tc); } catch { return toast("That JSON isn't complete yet — finish it, then save.", "bad"); } }
       const t = content.trimStart().toLowerCase();
       if (t.startsWith("<") || t.includes("</textarea>") || t.includes("<svg")) {
         ta.value = "";
