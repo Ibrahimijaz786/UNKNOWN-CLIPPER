@@ -3250,7 +3250,7 @@ document.addEventListener("keydown", e => {      // the suggestion rows are not 
 /* ---------------------------------------------------------------- What's new
    The updates of this release: a card above the Home heading, the Updates page with all of them, and a pop-up shown
    once per release. Plain and formal. */
-const WN_VER = "1.4.2";               // the same string as config.RELEASE on the server
+const WN_VER = "1.4.3";               // the same string as config.RELEASE on the server
 const WN_TITLE = "Welcome to Unknown Clipper";
 // post: only shown to people who can post from Unknown Clipper yet
 const WN = [
@@ -3284,6 +3284,7 @@ const WN = [
   {ic: "radio", v: "1.4.1", t: "YouTube cookies save themselves", tag: "New", d: "In Settings, pasting your YouTube cookies or loading the file now saves them straight away, with \u201cSaved N cookies\u201d shown right under the box \u2014 no separate Save click, and no hunting for a button below the fold."},
   {ic: "bolt", v: "1.4.1", t: "Follow, Auto style and Studio fixes", tag: "New", d: "Setting up Discover Follow no longer crashes. A song you put under a clip in the Studio now survives edits made by the word, and Auto style waits for a real picture of the video before choosing which look suits it."},
   {ic: "shield", v: "1.4.2", t: "The cookies box refuses page HTML", tag: "New", d: "Pasting or loading something that is not a cookies file \u2014 like page HTML copied by accident \u2014 no longer fills the box or tries to save. It is cleared with a plain explanation, and cookies saved before stay untouched."},
+  {ic: "up", v: "1.4.3", t: "Refreshing a page keeps you on it", tag: "New", d: "Refreshing or opening a direct link \u2014 for example Settings \u2192 YouTube cookies \u2014 now lands on that same page instead of bouncing back to Home. The YouTube cookies, MCP access and Auto Schedule settings pages were affected."},
 ];
 const wnList = () => WN.filter(x => !x.post || !postSoon());
 const wnNum = v => String(v || "").split(".").map(x => parseInt(x, 10) || 0);
@@ -3815,7 +3816,7 @@ function fromPath(path) {
   const sty = path.match(/^\/app\/styles(?:\/([\w-]{1,40}))?\/?$/);       // the list, a new style, or one being edited
   if (sty) return ["styles", sty[1] || ""];
   if (/^\/app\/(settings\/ai|usage)\/?$/.test(path)) return ["usage"];      // where the key and AI usage used to be
-  const st = path.match(/^\/app\/settings(?:\/(profile|security|apps|speech|storage|updates|growth|app))?\/?$/);
+  const st = path.match(/^\/app\/settings(?:\/([\w-]{1,40}))?\/?$/);   // any settings tab: go() checks it against setTabs()
   if (st) return ["settings", st[1] || null];
   if (/^\/app\/live\/mine\/?$/.test(path)) return ["discover", "mine"];
   const cpm = path.match(/^\/app\/campaigns\/([\w-]{1,40})\/?$/);
@@ -7882,7 +7883,7 @@ placeActions(); if (mqActs.addEventListener) mqActs.addEventListener("change", p
   if (q.get("verify_error")) { history.replaceState(null, "", location.pathname); setTimeout(() => toast(q.get("verify_error"), "bad"), 300); }
   if (location.pathname.startsWith("/app/")) { const [v, tab] = fromPath(location.pathname); S.view = v; S.ctab = tab; }  // the address decides, before anything loads
   await tick();
-  { const [v, tab] = location.pathname.startsWith("/app/") ? fromPath(location.pathname) : ["overview", "clips"]; go(v, tab, true); remember(S.view, S.ctab, "replace"); }
+  { const [v, tab] = location.pathname.startsWith("/app/") ? fromPath(location.pathname) : ["overview", "clips"]; go(v, tab, true); remember(S.view, S.view.startsWith("c:") ? S.ctab : S.view === "settings" ? S.stab : S.view === "campaigns" ? S.cpv : S.view === "discover" ? S.dzv : S.view === "styles" ? S.styv : null, "replace"); }
   try {  // a link pasted on the home page before signing up
     const link = sessionStorage.getItem("unknown-clipper_link");
     if (link) { sessionStorage.removeItem("unknown-clipper_link"); go("overview"); $("#url").value = link; onLink($("#url")); $("#url").focus(); toast("Your link is ready. Press Make clips.", "ok"); }
