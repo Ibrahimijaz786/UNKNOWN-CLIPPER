@@ -1597,8 +1597,9 @@ def _run_job(job):
         if not pieces:  # shorter video: fetch all of it in the background while the audio is worked on
             video = fetch.submit(media.download, src["url"], d, int(o["quality"]), bool(o.get("warp")), vgot)
 
+        was_cached = media.cached_audio(d) is not None
         audio_file = media.download_audio(src["url"], d, got, warp=bool(o.get("warp")))
-        jlog(job, f"audio downloaded through {'WARP' if o.get('warp') else 'a direct connection'} ({audio_file.stat().st_size // 1048576} MB)")
+        jlog(job, f"audio {'reused from the one download (kept for retries)' if was_cached else 'downloaded'} through {'WARP' if o.get('warp') else 'a direct connection'} ({audio_file.stat().st_size // 1048576} MB)")
     else:
         pieces, audio_file = False, Path(src["path"])
         info = media.probe(audio_file)
@@ -1613,8 +1614,8 @@ def _run_job(job):
     media.extract_audio(audio_file, wav)
     audio = media.load_audio(wav)
     wav.unlink(missing_ok=True)
-    if src["type"] == "url":
-        audio_file.unlink(missing_ok=True)
+    # (URL jobs keep audio_file on disk while unfinished — see media.cached_audio — so a
+    # retry or restart reuses this one download instead of fetching a big video again.)
     if not job["duration"]:
         job["duration"] = len(audio) / 16000
     lo = int((o["range_start"] or 0) * 16000)
@@ -2046,6 +2047,8 @@ def _run_job(job):
               + (f", {sum(1 for x in _sc if x >= 70)} at 70+" if o.get("all80") and _sc else ""))
     _PHASE.pop(job["id"], None)
     _set(job, status="done", stage=stage, progress=1.0, took=round(time.time() - t0))
+    for _done_audio in d.glob("audio_src.*"):   # the kept download has done its job
+        _done_audio.unlink(missing_ok=True)
     try:
         from . import notices
         name = job.get("title") or job["source"].get("name") or "your video"

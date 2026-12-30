@@ -595,8 +595,35 @@ def save_thumb(job_dir: Path, url: str = "", video: Path = None) -> bool:
     return False
 
 
+def cached_audio(job_dir: Path) -> Path | None:
+    """The audio a job already downloaded once (audio_src.*), if it is whole.
+
+    Unfinished jobs keep their downloaded audio so retries and restarts reuse it instead of
+    fetching a big video's audio again and again (a 24-hour stream is ~1.3 GB). A leftover
+    .part from an interrupted download does not count: yt-dlp resumes those itself.
+    """
+    try:
+        p = _biggest(job_dir, "audio_src")
+    except RuntimeError:
+        return None
+    try:
+        if p.stat().st_size == 0:
+            return None
+        if float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                      "-of", "csv=p=0", str(p)]).strip()) <= 0:
+            return None
+    except Exception:  # noqa: BLE001 - an unreadable cache file is just a cache miss
+        return None
+    return p
+
+
 def download_audio(url: str, job_dir: Path, on_progress=None, warp=False) -> Path:
     """Audio only: a few seconds even for long videos, and all the AI needs to pick clips."""
+    cached = cached_audio(job_dir)
+    if cached is not None:   # this job already fetched its audio once: never fetch it again
+        if on_progress:
+            on_progress(1.0)
+        return cached
     def hook(d):
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
         if on_progress and d.get("status") == "downloading" and total:

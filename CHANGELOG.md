@@ -6,6 +6,8 @@ notes, which are generated from these entries.
 
 ## Unreleased
 
+- Long-video jobs download their audio only once: the downloaded audio is kept while the job is unfinished and reused on every retry and restart (it used to be deleted after transcription, so each retry of a big video fetched it again — about 1.3 GB per attempt on a 24-hour stream), and dropped when the job completes.
+
 - What's new pop-up: always shows the current release's cards under the current version (it replayed the oldest unseen backlog — 1.2 cards on a 1.4.4 install); the "update ready" notice now retries after another pop-up closes instead of being swallowed.
 
 ## 1.4.4 — 2026-12-30
