@@ -318,6 +318,111 @@ def public_settings() -> dict:
     return {k: (bool(v) if k in SECRET_KEYS else v) for k, v in s.items()}
 
 
+# ------------------------------------------------------------------ a user's own YouTube cookies
+# YouTube often refuses a server's downloads ("sign in to confirm you're not a bot") unless the request carries a
+# signed-in browser session. So a user may save their own cookies.txt (exported from youtube.com in their browser,
+# Netscape format) in Settings, YouTube cookies. It is kept in their accounts folder, readable by the app only,
+# never sent back to the browser, and used for their downloads and live resolves (see media.user_cookiefile).
+YT_COOKIES_NAME = "yt_cookies.txt"
+YT_COOKIES_MAX = 240_000          # characters; the server already caps request bodies at 256 KB
+
+
+def _yt_cookies_path(uid: str | None = None) -> Path | None:
+    u = uid or ctx.uid_or_none()
+    if not u:
+        return None
+    try:
+        return config.user_dir(u) / "accounts" / YT_COOKIES_NAME
+    except ValueError:
+        return None                 # a malformed id: no cookies for it, and certainly no crash
+
+
+def _cookie_lines(text: str) -> list:
+    """The well-formed cookie lines of a Netscape cookies.txt: comments, blank lines and malformed lines
+    are dropped (yt-dlp would skip them anyway), so a paste with a stray line still saves the real cookies."""
+    out = []
+    for raw in text.lstrip("\ufeff").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        body = line[len("#HttpOnly_"):] if line.startswith("#HttpOnly_") else line
+        if body.startswith("#"):
+            continue
+        parts = body.split("\t", 6)
+        if len(parts) < 7 or not parts[0].strip() or " " in parts[0] or not parts[5].strip():
+            continue
+        if parts[4].strip() and not parts[4].strip().lstrip("-").isdigit():
+            continue
+        out.append(line)
+    return out
+
+
+def _cookies_look_like_youtube(lines: list) -> bool:
+    return any("youtube.com" in ln.split("\t", 1)[0] or "google.com" in ln.split("\t", 1)[0] for ln in lines)
+
+
+def yt_cookies_status() -> dict:
+    """What the browser may know: whether cookies are saved, how many, and when. Never the cookies themselves."""
+    p = _yt_cookies_path()
+    if p is None or not p.is_file():
+        return {"has": False, "count": 0, "youtube": False, "updated": None}
+    try:
+        lines = _cookie_lines(p.read_text(encoding="utf-8", errors="ignore"))
+        updated = int(p.stat().st_mtime)
+    except OSError:
+        return {"has": False, "count": 0, "youtube": False, "updated": None}
+    return {"has": bool(lines), "count": len(lines), "youtube": _cookies_look_like_youtube(lines), "updated": updated}
+
+
+def set_yt_cookies(text) -> dict:
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Paste your cookies first, then save.")
+    if len(text) > YT_COOKIES_MAX:
+        raise ValueError("Those cookies are too big to save here. A cookies.txt exported from youtube.com is usually only a few thousand characters.")
+    lines = _cookie_lines(text)
+    if not lines:
+        raise ValueError("That doesn't look like a cookies.txt file. Export your cookies from youtube.com in Netscape format (the \"Get cookies.txt LOCALLY\" browser extension does this), then paste the whole file here.")
+    p = _yt_cookies_path()
+    if p is None:
+        raise ValueError("Sign in first, then save your cookies.")
+    with _lock:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".tmp")
+        body = "# Netscape HTTP Cookie File\n# This user's own YouTube sign-in, saved in Unknown Clipper Settings.\n" + "\n".join(lines) + "\n"
+        tmp.write_text(body, encoding="utf-8")
+        try:
+            tmp.chmod(0o600)         # a sign-in session: readable by the app only
+        except OSError:
+            pass
+        tmp.replace(p)
+    ctx.bump()
+    return yt_cookies_status()
+
+
+def clear_yt_cookies() -> dict:
+    p = _yt_cookies_path()
+    if p is not None:
+        try:
+            p.unlink()
+        except OSError:
+            pass
+    ctx.bump()
+    return yt_cookies_status()
+
+
+def user_yt_cookiefile(uid: str | None = None) -> str | None:
+    """Path to this user's saved YouTube cookies, for yt-dlp's cookiefile. None when they have none."""
+    p = _yt_cookies_path(uid)
+    if p is None:
+        return None
+    try:
+        if p.is_file() and p.stat().st_size > 0:
+            return str(p)
+    except OSError:
+        pass
+    return None
+
+
 # ------------------------------------------------------------------ accounts
 def _all() -> list:
     return [a for a in _read("accounts.json", []) if a.get("platform") in PLATFORM_NAMES]

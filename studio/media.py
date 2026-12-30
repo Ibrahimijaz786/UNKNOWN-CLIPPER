@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import config
+from . import config, ctx
 from .yt_dlp_plugins.sectionmerge import SectionOffsetPP, SectionMergePP
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -76,6 +76,22 @@ def _yt_extractor_args() -> dict:
     return {"youtube": args}
 
 
+def user_cookiefile() -> str | None:
+    """The current user's own YouTube cookies (Settings, YouTube cookies), if they saved any.
+
+    Downloads run inside the job owner's bound context and live resolves inside theirs, so these are that
+    user's cookies, used ahead of the server-wide ones: a user's own sign-in is what gets their downloads
+    past YouTube's bot check. None when nobody is signed in here or they saved none."""
+    u = ctx.uid_or_none()
+    if not u:
+        return None
+    try:
+        from . import accounts
+        return accounts.user_yt_cookiefile(u)
+    except Exception:  # noqa: BLE001 - cookies must never break a download
+        return None
+
+
 def _yt_base_opts() -> dict:
     """Base yt-dlp options shared by every YouTube request: extractor args, cookies, timeout."""
     _load_yt_bypass_config()
@@ -83,7 +99,10 @@ def _yt_base_opts() -> dict:
     ea = _yt_extractor_args()
     if ea["youtube"]:
         opts["extractor_args"] = ea
-    if _yt_cookies_file:
+    mine = user_cookiefile()
+    if mine:
+        opts["cookiefile"] = mine          # the user's own sign-in beats the server-wide one
+    elif _yt_cookies_file:
         opts["cookiefile"] = _yt_cookies_file
     if _yt_node_runtime:
         # yt-dlp uses a JS runtime to run YouTube's BotGuard and mint web PO tokens itself,

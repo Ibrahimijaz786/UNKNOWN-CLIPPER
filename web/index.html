@@ -6300,6 +6300,7 @@ const setTabs = () => [
                                           ["security", "Security", "lock", "Password and signing out"]]),
   ["mcp", "MCP access", "lock", "Tokens for AI clients to manage only your clips"],
   ["apps", "Connected apps", "plug", "Where your clips get posted"],
+  ["ytcookies", "YouTube cookies", "shield", "Your own sign-in for YouTube downloads"],
   ...(S.status.user?.is_admin ? [["speech", "Speech models", "chat", "The languages Unknown Clipper can hear"],
                                   ["storage", "Storage", "folder", "Where videos and clips are kept"]] : []),
   ...(S.status.user?.is_admin && S.status.accounts === false ? [["app", "App", "plug", "Open Unknown Clipper from an icon"]] : [])];
@@ -6843,6 +6844,32 @@ async function drawSettings() {
           ${card("instagram", "Instagram", ig, "linear-gradient(45deg,#F58529,#DD2A7B,#8134AF)", "Post clips as Reels. Needs a Creator or Business account.")}
           ${card("tiktok", "TikTok", tt, "#000", "Post clips straight to your TikTok.")}
         </div></section>`;
+    }
+    if (tab === "ytcookies") {
+      const r = await api("/api/settings/yt-cookies").catch(() => ({has: false, count: 0, youtube: false, updated: null}));
+      if (gen !== S.setGen) return;
+      const when = r.updated ? new Date(r.updated * 1000).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
+      const saved = r.has ? `<b>${r.count} cookies saved</b>${when ? ` \u00b7 updated ${esc(when)}` : ""}.` + (r.youtube ? "" : " None of them look like YouTube's \u2014 export them from youtube.com, not another site.")
+        : "<b>No cookies saved.</b> Your downloads sign in with the server's shared cookies, if the server has any.";
+      body.innerHTML = `<section class="set-sec"><h2>YouTube cookies</h2>
+        <p class="help">YouTube sometimes refuses this server's downloads with &ldquo;sign in to confirm you're not a bot&rdquo;. To get past that, save your own YouTube sign-in here: export your cookies from youtube.com in your browser (the <b>Get cookies.txt LOCALLY</b> extension saves them in Netscape format), then paste the file below or load it from disk. They are used only for <b>your</b> downloads and live clips, they stay private on this server, and they are never shown back to you.</p>
+        <div class="note" style="margin-top:14px">${ic(r.has ? "check" : "shield")}<span>${saved}</span></div>
+        <label class="f" style="margin-top:18px"><span>Your cookies.txt</span>
+          <textarea id="ytc_text" rows="9" spellcheck="false" autocomplete="off" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;1893456000&#9;VISITOR_INFO1_LIVE&#9;\u2026"></textarea></label>
+        <p class="help" style="margin-top:6px">Paste the whole file. Saving replaces any cookies you saved before; removing them goes back to the server's shared sign-in.</p>
+        <div class="row" style="margin-top:14px"><button class="btn" data-act="ytc-pick">${ic("folder")}Load cookies.txt\u2026</button>
+          <button class="btn primary" data-act="ytc-save">${ic("check")}Save cookies</button>
+          ${r.has ? `<button class="btn ghost" data-act="ytc-clear">${ic("trash")}Remove saved cookies</button>` : ""}</div>
+        <input type="file" id="ytc_file" accept=".txt,text/plain" hidden></section>`;
+      const fi = $("#ytc_file"), ta = $("#ytc_text");
+      if (fi && ta) fi.addEventListener("change", async () => {
+        const f = fi.files && fi.files[0];
+        if (f) {
+          try { ta.value = await f.text(); toast("Loaded " + f.name + ". Press \u201cSave cookies\u201d above to use it.", "ok"); }
+          catch { toast("That file couldn't be read as text.", "bad"); }
+        }
+        fi.value = "";
+      });
     }
   } catch (e) { if (gen === S.setGen) body.innerHTML = `<div class="set-load">${esc(e.message)}</div>`; }
 }
@@ -7605,6 +7632,29 @@ document.addEventListener("click", async e => {
       } else {
         toast(`${d.p.charAt(0).toUpperCase() + d.p.slice(1)} is not configured yet.`, "bad");
       }
+      return;
+    }
+    if (a === "ytc-pick") { const fi = $("#ytc_file"); if (fi) fi.click(); return; }
+    if (a === "ytc-save") {
+      const ta = $("#ytc_text"), content = ta ? ta.value : "";
+      if (!content.trim()) return toast("Paste your cookies first, then save.", "bad");
+      b.disabled = true;
+      try {
+        const r = await send("/api/settings/yt-cookies", {content});
+        toast(r.has ? `Saved ${r.count} cookies. Your downloads now sign in as you.` : "Cookies saved.", "ok");
+        if (S.stab === "ytcookies" && $("#sform")) return drawSettings();
+      } catch (err) { toast(err.message, "bad"); }
+      finally { b.disabled = false; }
+      return;
+    }
+    if (a === "ytc-clear") {
+      b.disabled = true;
+      try {
+        await send("/api/settings/yt-cookies", {}, "DELETE");
+        toast("Your saved YouTube cookies are removed.", "ok");
+        if (S.stab === "ytcookies" && $("#sform")) return drawSettings();
+      } catch (err) { toast(err.message, "bad"); }
+      finally { b.disabled = false; }
       return;
     }
     if (a === "autosched") {

@@ -90,6 +90,9 @@ def resolve(url: str, height: int = 720) -> dict:
     import yt_dlp
     opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "logger": _Quiet(),
             "format": f"b[height<={height}]/bv*[height<={height}]+ba/b"}
+    cf = media.user_cookiefile()          # the session owner's own YouTube sign-in, if they saved one
+    if cf:
+        opts["cookiefile"] = cf
     if media.is_youtube(url) and media.youtube_paused():
         raise NotLive(media.YT_BLOCKED)
     try:

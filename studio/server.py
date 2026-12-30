@@ -2809,6 +2809,25 @@ def put_settings(body: dict = Body(...)):
     return accounts.public_settings()
 
 
+@app.get("/api/settings/yt-cookies")
+def get_yt_cookies():
+    """Whether this user saved their own YouTube cookies, and how many. The cookies themselves never leave the server."""
+    return accounts.yt_cookies_status()
+
+
+@app.post("/api/settings/yt-cookies")
+def post_yt_cookies(body: dict = Body(...)):
+    try:
+        return accounts.set_yt_cookies(str(body.get("content") or ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/settings/yt-cookies")
+def delete_yt_cookies():
+    return accounts.clear_yt_cookies()
+
+
 @app.get("/api/accounts")
 def list_accounts():
     return accounts.list_accounts()

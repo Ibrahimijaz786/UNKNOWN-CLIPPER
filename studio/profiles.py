@@ -190,8 +190,13 @@ def _ydl_info(url: str) -> dict:
     """Live details from yt-dlp without downloading anything (no formats are fetched)."""
     import yt_dlp
     from .live import _Quiet
-    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True,
-                           "logger": _Quiet(), "socket_timeout": 10}) as y:
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True,
+            "logger": _Quiet(), "socket_timeout": 10}
+    from . import media as _media
+    cf = _media.user_cookiefile()         # the current user's own YouTube sign-in, if they saved one
+    if cf:
+        opts["cookiefile"] = cf
+    with yt_dlp.YoutubeDL(opts) as y:
         return y.extract_info(url, download=False) or {}
 
 
