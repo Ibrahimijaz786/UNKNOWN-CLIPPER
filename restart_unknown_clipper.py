@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -66,6 +67,102 @@ def main_pid(service: str = APP_SERVICE) -> int:
         return int((result.stdout or "").strip() or 0)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return 0
+
+
+LIMITER_SERVICE = "unknown-clipper-limiter.service"
+
+
+def _limiter_state() -> tuple[str, str, str, str]:
+    """(active state, limiter pid, watched, since) for the resource limiter.
+
+    `watched` is the fixed pid from --pid, or "service:<name>" in --service
+    auto-detect mode (the limiter then follows the service's MainPID itself;
+    the pid it currently watches is proven from its log, see _log_watching_pid)."""
+    def _show(prop: str) -> str:
+        try:
+            r = subprocess.run(["systemctl", "show", LIMITER_SERVICE, "-p", prop, "--value"],
+                               capture_output=True, text=True, timeout=10)
+            return (r.stdout or "").strip()
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+
+    state, pid = _show("ActiveState"), _show("MainPID")
+    watched = "?"
+    try:
+        args = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace").split()
+        if "--service" in args:
+            i = args.index("--service")
+            watched = "service:" + (args[i + 1] if i + 1 < len(args) else "?")
+        elif "--pid" in args:
+            watched = args[args.index("--pid") + 1]
+    except (OSError, ValueError, IndexError):
+        pass
+    return state, pid, watched, _show("ActiveEnterTimestamp")
+
+
+def _log_watching_pid() -> str:
+    """Last "Watching PID <n>" the limiter logged (service mode), or "" if none yet."""
+    try:
+        text = Path("/root/resource-limiter.log").read_bytes()[-65536:].decode("utf-8", "replace")
+    except OSError:
+        return ""
+    hits = re.findall(r"Watching PID (\d+)", text)
+    return hits[-1] if hits else ""
+
+
+def restart_limiter(server_pid: int) -> bool:
+    """Restart the resource limiter and prove it watches the new server pid.
+
+    The limiter normally follows unknown-clipper.service by itself (--service
+    auto-detect), and it is PartOf the app service — but restarting it here
+    and checking what it watches guards against it ever being pointed at a
+    dead pid (which would limit nothing)."""
+    if not service_exists(LIMITER_SERVICE):
+        print("[start] No resource limiter service found; skipping limiter restart", flush=True)
+        return True
+    for _attempt in range(3):
+        if not run(["systemctl", "restart", LIMITER_SERVICE], "Restarting resource limiter"):
+            return False
+        time.sleep(2)
+        state, pid, watched, since = _limiter_state()
+        if watched.startswith("service:"):
+            logpid = _log_watching_pid()
+            print(f"[start] Resource limiter: {state} (limiter pid {pid}, auto-detect via {watched}, log watches {logpid or '?'}, since {since})", flush=True)
+            if logpid == str(server_pid):
+                return True
+        else:
+            print(f"[start] Resource limiter: {state} (limiter pid {pid}, watching server pid {watched}, since {since})", flush=True)
+            if watched == str(server_pid):
+                return True
+        print(f"[start] Limiter not yet watching server pid {server_pid} (watched {watched}); restarting limiter again", flush=True)
+    return False
+
+
+def _start_limiter_detached(app_dir: Path, server_pid: int) -> bool:
+    """Non-systemd fallback: (re)start the limiter detached, watching the server pid."""
+    script = app_dir / "resource_limiter.py"
+    if not script.exists():
+        print("[start] No resource_limiter.py in the app folder; skipping limiter", flush=True)
+        return True
+    subprocess.run(["pkill", "-f", "resource_limiter.py"], capture_output=True, timeout=30)
+    time.sleep(1)
+    log = (app_dir / "resource-limiter.log").open("a", encoding="utf-8")
+    subprocess.Popen([sys.executable, str(script), "--pid", str(server_pid), "--cpu", "85", "--ram", "85",
+                      "--interval", "2", "--grace", "10"],
+                     cwd=str(app_dir), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                     start_new_session=True)
+    time.sleep(1)
+    r = subprocess.run(["pgrep", "-f", "resource_limiter.py"], capture_output=True, text=True, timeout=30)
+    lpid = (r.stdout or "").strip().splitlines()[0] if (r.stdout or "").strip() else ""
+    watched = "?"
+    try:
+        args = Path(f"/proc/{lpid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace").split()
+        if "--pid" in args:
+            watched = args[args.index("--pid") + 1]
+    except (OSError, ValueError, IndexError):
+        pass
+    print(f"[start] Resource limiter: pid {lpid}, watching server pid {watched}", flush=True)
+    return watched == str(server_pid)
 
 
 def wait_healthy(url: str, timeout: int = 90) -> bool:
@@ -202,7 +299,11 @@ def main() -> int:
         if not wait_healthy(args.health_url, args.health_timeout):
             diagnostics(app_dir)
             return 1
-        print(f"[start] Server PID: {main_pid()}", flush=True)
+        server_pid = main_pid()
+        print(f"[start] Server PID: {server_pid}", flush=True)
+        if not restart_limiter(server_pid):
+            diagnostics(app_dir)
+            return 1
         print("[start] Unknown Clipper started successfully", flush=True)
         return 0
 
@@ -218,6 +319,8 @@ def main() -> int:
     print(f"[start] Server PID: {pid}; log: {log}", flush=True)
     if not wait_healthy(args.health_url, args.health_timeout):
         diagnostics(app_dir)
+        return 1
+    if not _start_limiter_detached(app_dir, pid):
         return 1
     print("[start] Unknown Clipper started successfully", flush=True)
     return 0
