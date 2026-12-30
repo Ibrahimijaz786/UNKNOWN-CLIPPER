@@ -178,6 +178,30 @@ class PreserveLocalTests(unittest.TestCase):
         self.assertIn("saved", updates._inst["note"])
         self.assertEqual(_run_git(self.work, "status", "--porcelain"), "")
 
+    def _upstream_adds(self, fname, text):
+        """Advance origin by one commit adding a new file, then put this copy back on v1."""
+        (self.work / fname).write_text(text, encoding="utf-8")
+        _run_git(self.work, "add", "-A")
+        _run_git(self.work, "commit", "-m", "v2")
+        _run_git(self.work, "push", "origin", "main")
+        _run_git(self.work, "reset", "--hard", self.v1)
+
+    def test_untracked_file_upstream_also_adds_does_not_block_the_pull(self):
+        self._upstream_adds("c.txt", "c-upstream\n")
+        (self.work / "c.txt").write_text("c-local\n", encoding="utf-8")    # same path, made by hand, never committed
+        self.assertTrue(updates._download())
+        self.assertEqual((self.work / "c.txt").read_text(encoding="utf-8"), "c-upstream\n")   # the new version's file
+        kept = list((self.work / "backups").glob("*_preupdate/untracked/c.txt"))
+        self.assertEqual(len(kept), 1)                                                            # hand-made one kept safe
+        self.assertEqual(kept[0].read_text(encoding="utf-8"), "c-local\n")
+
+    def test_untracked_file_identical_to_upstream_just_updates(self):
+        self._upstream_adds("c.txt", "c-same\n")
+        (self.work / "c.txt").write_text("c-same\n", encoding="utf-8")      # identical to what upstream adds
+        self.assertTrue(updates._download())
+        self.assertEqual((self.work / "c.txt").read_text(encoding="utf-8"), "c-same\n")
+        self.assertEqual(_run_git(self.work, "status", "--porcelain"), "")
+
     def test_clean_copy_updates_as_before(self):
         self._upstream("a.txt", "a2\n")
         self.assertTrue(updates._download())

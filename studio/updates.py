@@ -286,9 +286,10 @@ def _changed_files() -> list:
 def _preserve_local() -> str:
     """Hand-made changes are committed to a preserved/<date> branch and copied to backups/<date>_preupdate/,
     then the folder is put back to the last downloaded version so the pull can run. Returns the branch name, or
-    "" when nothing was changed by hand. Nothing is thrown away: the branch and the backup folder keep the changes."""
+    (branch, backup folder) -- both "" when nothing was changed by hand. Nothing is thrown away: the branch
+    and the backup folder keep the changes."""
     if not _changed_files():
-        return ""
+        return "", ""
     _inst["doing"] = "Backing up your changed files"
     ts = time.strftime("%Y%m%d_%H%M%S")
     branch = f"preserved/{ts}"
@@ -312,7 +313,7 @@ def _preserve_local() -> str:
     _git("checkout", BRANCH, timeout=60)
     _git("reset", "--hard", "HEAD", timeout=60)
     _inst["note"] = f"Your changed files were backed up to backups/{ts}_preupdate before updating, just in case."
-    return branch
+    return branch, str(dest)
 
 
 def _merge_back(branch: str) -> bool:
@@ -332,19 +333,51 @@ def _merge_back(branch: str) -> bool:
         _inst["note"] = ("Your changed files could not be put back on their own, so the new version was installed without them. "
                          f"They are saved in the backup folder from before the update and on the {branch} branch.")
         return False
-    _inst["note"] = (_inst.get("note", "") + " They are back in place on the new version.").strip()
+    _inst["note"] = (_inst.get("note", "") + " They are back in place.").strip()
     return True
+
+
+def _clear_untracked_collisions(old: str, dest: str):
+    """Files the new version adds that this folder already has, untracked, would stop the pull ("would be
+    overwritten by merge"). Identical ones are dropped (the pull brings the same content); different ones are
+    moved into the backup folder's untracked/ corner first, so nothing is lost and the pull can proceed."""
+    try:
+        _git("fetch", "--quiet", timeout=600)
+        added = _git("diff", "--name-only", "--diff-filter=A", old, f"origin/{BRANCH}", timeout=120).splitlines()
+    except Exception:  # noqa: BLE001 - offline or alike: the pull itself will say what is wrong
+        return
+    for rel in (r.strip() for r in added):
+        if not rel:
+            continue
+        p = config.ROOT / rel
+        if not p.is_file() or _git("ls-files", "--", rel, timeout=30):
+            continue                                # not here, or tracked (hand-made tracked changes are _preserve_local's job, already done)
+        r = subprocess.run(["git", "show", f"origin/{BRANCH}:{rel}"], cwd=config.ROOT, capture_output=True, timeout=120)
+        if r.returncode != 0:
+            continue
+        if p.read_bytes() == r.stdout:
+            p.unlink()                              # the pull brings exactly this content back
+            continue
+        _inst["doing"] = "Backing up your changed files"
+        if not dest:                                # no tracked changes were preserved: this folder is the backup
+            dest = str(config.ROOT / "backups" / f"{time.strftime('%Y%m%d_%H%M%S')}_preupdate")
+        keep = Path(dest) / "untracked" / rel
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(p), str(keep))
+        _inst["note"] = (_inst.get("note", "") + f" {rel} was already in the folder with different content, so it was saved in the backup folder and the new version's file was installed.").strip()
 
 
 def _download():
     """Fetch the new version and what it needs. Puts the old one back if anything fails. True when something changed."""
     old = _git("rev-parse", "HEAD", timeout=30)
-    branch = _preserve_local()
+    branch, dest = _preserve_local()
     _inst["doing"] = "Downloading the new version"
     try:
+        _clear_untracked_collisions(old, dest)
         _git("pull", "--quiet", timeout=600)        # a merge, not --ff-only: a copy that kept its changed files can update again next time
     except Exception:
         _abort_merge()
+        _merge_back(branch)                         # put the hand-made changes back before giving up
         raise
     new = _git("rev-parse", "HEAD", timeout=30)
     if new == old and not branch:
