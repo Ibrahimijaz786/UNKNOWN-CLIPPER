@@ -6825,20 +6825,36 @@ async function drawSettings() {
         <div class="note" style="margin-top:14px">${ic(r.has ? "check" : "shield")}<span>${saved}</span></div>
         <label class="f" style="margin-top:18px"><span>Your cookies JSON or TXT</span>
           <textarea id="ytc_text" rows="9" spellcheck="false" autocomplete="off" placeholder="Paste JSON or Netscape cookies.txt content&#10;[&#10;  { &quot;domain&quot;: &quot;.youtube.com&quot;, &quot;name&quot;: &quot;SID&quot;, &quot;value&quot;: &quot;...&quot; }&#10;]</textarea></label>
+        <p class="help" id="ytc_status" style="margin-top:6px" role="status">Pasting or loading a file saves automatically.</p>
         <p class="help" style="margin-top:6px">Paste the whole JSON or TXT file. Saving replaces any cookies you saved before; removing them goes back to the server's shared sign-in.</p>
         <div class="row" style="margin-top:14px"><button class="btn" data-act="ytc-pick">${ic("folder")}Load JSON or TXT\u2026</button>
           <button class="btn primary" data-act="ytc-save">${ic("check")}Save cookies</button>
           ${r.has ? `<button class="btn ghost" data-act="ytc-clear">${ic("trash")}Remove saved cookies</button>` : ""}</div>
         <input type="file" id="ytc_file" accept=".json,.txt,application/json,text/plain" hidden></section>`;
-      const fi = $("#ytc_file"), ta = $("#ytc_text");
-      if (fi && ta) fi.addEventListener("change", async () => {
-        const f = fi.files && fi.files[0];
-        if (f) {
-          try { ta.value = await f.text(); toast("Loaded " + f.name + ". Press \u201cSave cookies\u201d above to use it.", "ok"); }
-          catch { toast("That file couldn't be read as text.", "bad"); }
-        }
-        fi.value = "";
-      });
+      const fi = $("#ytc_file"), ta = $("#ytc_text"), status = $("#ytc_status");
+      if (ta) {
+        let saveTimer = null;
+        const saveCookies = async () => {
+          const content = ta.value;
+          if (!content.trim()) { if (status) status.textContent = "Pasting or loading a file saves automatically."; return; }
+          if (status) status.textContent = "Saving…";
+          try {
+            const r = await send("/api/settings/yt-cookies", {content});
+            if (status) status.textContent = r.has ? `Saved ${r.count} cookies · ${new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}. Your downloads now sign in as you.` : "Saved.";
+            toast(r.has ? `Saved ${r.count} cookies. Your downloads now sign in as you.` : "Cookies saved.", "ok");
+          } catch (err) { if (status) status.textContent = "Could not save: " + err.message; toast(err.message, "bad"); }
+        };
+        const scheduleSave = () => { clearTimeout(saveTimer); if (status) status.textContent = "Unsaved changes…"; saveTimer = setTimeout(saveCookies, 900); };
+        ta.addEventListener("input", scheduleSave);
+        if (fi) fi.addEventListener("change", async () => {
+          const f = fi.files && fi.files[0];
+          if (f) {
+            try { ta.value = await f.text(); toast("Loaded " + f.name + ". Saving it now…", "ok"); scheduleSave(); }
+            catch { toast("That file couldn't be read as text.", "bad"); }
+          }
+          fi.value = "";
+        });
+      }
     }
   } catch (e) { if (gen === S.setGen) body.innerHTML = `<div class="set-load">${esc(e.message)}</div>`; }
 }
