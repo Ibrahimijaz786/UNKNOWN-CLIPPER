@@ -6,21 +6,22 @@ Slash commands:
   /addjob   start an Unknown Clipper job from a video link (acts as your linked account)
   /link     get a 6-digit code to link your Discord account to Unknown Clipper
   /unlink   remove the link
-  /myjobs   your Unknown Clipper jobs
-  /errors   latest clip errors reported by Unknown Clipper
+  /myjobs   your Unknown Clipper jobs (paginated + live refresh buttons)
+  /errors   your own clip errors (linked users), or all errors (admin role only)
   /job      inspect one job by its code: status, progress, clips
   /errorclip errors in one job's clips, by job code
   /help     this list
 
 Background: posts new clip errors and up/down alerts to ADMIN_CHANNEL_ID (if set),
-and rotates the bot's status line with live numbers. It also updates itself from GitHub
-when a new bot.py is pushed (BOT_AUTO_UPDATE=0 disables; see README "Auto-update").
+rotates the bot's status line with live numbers, and updates itself from GitHub
+when a new bot.py is pushed (BOT_AUTO_UPDATE=0 disables).
 
 Configuration (environment variables, or a .env file beside bot.py):
   DISCORD_TOKEN       (required) bot token from discord.com/developers
   UNKNOWN_CLIPPER_BOT_TOKEN   (required; legacy PEAKCUT_BOT_TOKEN also accepted) token from the Unknown Clipper server (/root/data/bot.json)
   UNKNOWN_CLIPPER_URL         default https://unknownclipping.dpdns.org (legacy PEAKCUT_URL also accepted)
   ADMIN_CHANNEL_ID    channel id for error + up/down alerts (optional)
+  ADMIN_ROLE_ID       Discord role id allowed to see ALL users' errors in /errors (optional; default is the server's admin role)
   GUILD_ID            your Discord server id — commands appear instantly (optional;
                       without it commands sync globally, which can take up to an hour)
   BOT_AUTO_UPDATE=0   disable self-update from GitHub (default on)
@@ -28,6 +29,7 @@ Configuration (environment variables, or a .env file beside bot.py):
 """
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
@@ -35,109 +37,127 @@ import shutil
 import sys
 import time
 from pathlib import Path
-from urllib.parse import quote
+from typing import Any, Dict, List, Optional, Set, Tuple
+from urllib.parse import quote, urlparse
 
-# tiny .env loader (panel Variables are the normal way; this is for running locally)
+
+try:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(line_buffering=True)
+except Exception:
+    pass
+
+
+# Tiny .env loader (panel Variables are the normal way; this is for running locally)
 _env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 if os.path.exists(_env_path):
-    for _ln in open(_env_path):
-        _ln = _ln.strip()
-        if _ln and not _ln.startswith("#") and "=" in _ln:
-            _k, _v = _ln.split("=", 1)
-            os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
+    with open(_env_path, encoding="utf-8") as _f:
+        for _ln in _f:
+            _ln = _ln.strip()
+            if _ln and not _ln.startswith("#") and "=" in _ln:
+                _k, _v = _ln.split("=", 1)
+                os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
+
 
 import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import tasks
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-log = logging.getLogger("unknown-clipper-bot")
 
-TOKEN = os.environ.get("DISCORD_TOKEN", "").strip()
-BOT_TOKEN = (os.environ.get("UNKNOWN_CLIPPER_BOT_TOKEN") or os.environ.get("PEAKCUT_BOT_TOKEN", "")).strip()
-BASE = (os.environ.get("UNKNOWN_CLIPPER_URL") or os.environ.get("PEAKCUT_URL") or "https://unknownclipping.dpdns.org").rstrip("/")
-_admin_id = (os.environ.get("ADMIN_CHANNEL_ID") or "").strip()
-ADMIN_CHANNEL_ID = int(_admin_id) if _admin_id.isdigit() else 0
-GUILD_ID = os.environ.get("GUILD_ID", "").strip()
-GUILD = discord.Object(id=int(GUILD_ID)) if GUILD_ID.isdigit() else None
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+log = logging.getLogger("unknown-clipper")
+logging.getLogger("discord.gateway").setLevel(logging.WARNING)
 
-BOT_VERSION = "1.2.0"
-UPDATE_URL = (os.environ.get("UNKNOWN_CLIPPER_BOT_UPDATE_URL") or
-              "https://raw.githubusercontent.com/Ibrahimijaz786/UNKNOWN-CLIPPER/main/bot/bot.py").strip()
-AUTO_UPDATE = (os.environ.get("BOT_AUTO_UPDATE") or "1").strip().lower() not in ("0", "off", "no", "false")
+
+def _env_str(name: str, fallback_name: Optional[str] = None, default: str = "") -> str:
+    val = os.environ.get(name, "").strip()
+    if not val and fallback_name:
+        val = os.environ.get(fallback_name, "").strip()
+    return (val or default).strip().strip('"').strip("'")
+
+
+def _env_int(name: str, default: int = 0) -> int:
+    raw = os.environ.get(name, "").strip().strip('"').strip("'")
+    if not raw:
+        return default
+    if not raw.isdigit():
+        log.warning("%s '%s' is not numeric — using %s.", name, raw, default)
+        return default
+    return int(raw)
+
+
+def _normalize_url(url: str) -> str:
+    u = url.strip().rstrip("/")
+    if u and not u.startswith(("http://", "https://")):
+        u = "https://" + u
+    return u
+
+
+TOKEN = _env_str("DISCORD_TOKEN")
+BOT_TOKEN = _env_str("UNKNOWN_CLIPPER_BOT_TOKEN", "PEAKCUT_BOT_TOKEN")
+BASE = _normalize_url(
+    _env_str("UNKNOWN_CLIPPER_URL", "PEAKCUT_URL", "https://unknownclipping.dpdns.org")
+)
+BASE_HOST = urlparse(BASE).netloc or BASE
+
+ADMIN_CHANNEL_ID = _env_int("ADMIN_CHANNEL_ID")
+ADMIN_ROLE_ID = _env_int("ADMIN_ROLE_ID", default=1562124238242975814)
+GUILD_ID_INT = _env_int("GUILD_ID")
+GUILD = discord.Object(id=GUILD_ID_INT) if GUILD_ID_INT else None
+
+BOT_VERSION = "1.3.0"
+UPDATE_URL = _env_str(
+    "UNKNOWN_CLIPPER_BOT_UPDATE_URL",
+    default="https://raw.githubusercontent.com/Ibrahimijaz786/UNKNOWN-CLIPPER/main/bot/bot.py",
+)
+AUTO_UPDATE = _env_str("BOT_AUTO_UPDATE", default="1").lower() not in ("0", "off", "no", "false")
 _BOT_PATH = Path(__file__).resolve()
 
-if not TOKEN or not BOT_TOKEN:
-    raise SystemExit("Set DISCORD_TOKEN and UNKNOWN_CLIPPER_BOT_TOKEN (legacy PEAKCUT_BOT_TOKEN also works; panel Variables or a .env file). See README.md.")
+if not TOKEN:
+    raise SystemExit("❌ Missing DISCORD_TOKEN in Variables or .env.")
+if not BOT_TOKEN:
+    raise SystemExit("❌ Missing UNKNOWN_CLIPPER_BOT_TOKEN (or PEAKCUT_BOT_TOKEN) in Variables or .env.")
 
 HEADERS = {"X-Bot-Token": BOT_TOKEN}
-_session = None
+COL = 0xF59E0B
+COL_OK = 0x22C55E
+COL_ERR = 0xEF4444
+PAGE_SIZE = 5
 
-
-def _get_session() -> aiohttp.ClientSession:
-    global _session
-    if _session is None or _session.closed:
-        _session = aiohttp.ClientSession(headers=HEADERS)
-    return _session
+EMOJI = {
+    "done": "✅",
+    "running": "🏃",
+    "queued": "🕐",
+    "error": "🔴",
+    "rendering": "🎬",
+}
 
 
 class ApiError(Exception):
-    def __init__(self, status, detail):
+    def __init__(self, status: int, detail: str):
         super().__init__(detail)
         self.status = status
         self.detail = detail
 
 
-async def api(method, path, timeout=30, **kw):
-    try:
-        async with _get_session().request(method, BASE + path, timeout=aiohttp.ClientTimeout(total=timeout), **kw) as r:
-            try:
-                data = await r.json(content_type=None)
-            except Exception:
-                data = None
-            if r.status >= 400:
-                detail = data.get("detail") if isinstance(data, dict) else None
-                raise ApiError(r.status, str(detail or f"HTTP {r.status}"))
-            return data if isinstance(data, dict) else {}
-    except ApiError:
-        raise
-    except Exception as e:  # network down etc.
-        raise ApiError(0, f"can't reach Unknown Clipper ({type(e).__name__})") from e
+def trunc(s: Any, n: int = 200) -> str:
+    text = "" if s is None else str(s)
+    return text if len(text) <= n else text[: n - 1] + "…"
 
 
-def trunc(s, n=200):
-    s = str(s or "")
-    return s if len(s) <= n else s[: n - 1] + "…"
-
-
-def num(v):
+def num(v: Any) -> Any:
     """A status-API number for display: the value, or '?' when the server left it out (never a bare None)."""
     return "?" if v is None else v
 
 
-_status_cache = {"at": 0, "data": None}
-
-
-async def unknown_clipper_status():
-    if _status_cache["data"] and time.time() - _status_cache["at"] < 30:
-        return _status_cache["data"]
-    data = await api("GET", "/api/bot/status", timeout=25)
-    _status_cache.update(at=time.time(), data=data)
-    return data
-
-
-async def site_ping():
-    """(up, milliseconds) for the public login page, seen from this bot's host."""
-    t0 = time.perf_counter()
-    try:
-        async with _get_session().get(BASE + "/login", timeout=aiohttp.ClientTimeout(total=15)) as r:
-            return r.status == 200, round((time.perf_counter() - t0) * 1000)
-    except Exception:
-        return False, 0
-
-
-def _progress_bar(p, cells=10):
+def _progress_bar(p: Any, cells: int = 10) -> str:
     try:
         frac = max(0.0, min(1.0, float(p or 0)))
     except (TypeError, ValueError):
@@ -146,48 +166,445 @@ def _progress_bar(p, cells=10):
     return "▓" * full + "░" * (cells - full) + f" {round(frac * 100)}%"
 
 
-def _error_clips(data):
+def _error_clips(data: Dict[str, Any]) -> List[dict]:
     return [c for c in (data.get("clips") or []) if isinstance(c, dict) and c.get("status") == "error"]
 
 
-async def _fetch_job_inspect(job_id):
+def is_admin_member(user: Any) -> bool:
+    roles = getattr(user, "roles", None)
+    if not roles:
+        return False
+    return any(r.id == ADMIN_ROLE_ID for r in roles)
+
+
+class UnknownClipperClient(discord.Client):
+    def __init__(self):
+        super().__init__(intents=discord.Intents.default())
+        self.tree = app_commands.CommandTree(self)
+        self.session: Optional[aiohttp.ClientSession] = None
+
+    async def get_session(self) -> aiohttp.ClientSession:
+        if self.session is None or self.session.closed:
+            self.session = aiohttp.ClientSession(headers=HEADERS)
+        return self.session
+
+    async def setup_hook(self):
+        await self.get_session()
+        try:
+            if GUILD:
+                await self.tree.sync(guild=GUILD)
+                log.info("✅ Slash commands synced to guild %s.", GUILD.id)
+            else:
+                await self.tree.sync()
+                log.info("✅ Slash commands synced globally (may take up to 1 hour to appear).")
+        except Exception as e:
+            log.error("⚠️ Slash command sync failed (%s): %s", type(e).__name__, e)
+
+    async def close(self):
+        for loop in (errors_loop, health_loop, presence_loop, update_loop):
+            if loop.is_running():
+                loop.cancel()
+        if self.session and not self.session.closed:
+            await self.session.close()
+        await super().close()
+
+
+client = UnknownClipperClient()
+tree = client.tree
+
+
+async def api(method: str, path: str, timeout: int = 30, **kw) -> Dict[str, Any]:
+    session = await client.get_session()
+    try:
+        async with session.request(
+            method,
+            BASE + path,
+            timeout=aiohttp.ClientTimeout(total=timeout),
+            **kw,
+        ) as r:
+            raw = await r.text()
+            data = None
+            if raw:
+                try:
+                    data = json.loads(raw)
+                except json.JSONDecodeError:
+                    data = None
+
+            if r.status >= 400:
+                detail = (
+                    data.get("detail")
+                    if isinstance(data, dict) and data.get("detail")
+                    else f"HTTP {r.status}"
+                )
+                raise ApiError(r.status, str(detail))
+
+            if not isinstance(data, dict):
+                raise ApiError(r.status, "Invalid JSON response from Unknown Clipper")
+            return data
+    except ApiError:
+        raise
+    except asyncio.TimeoutError as e:
+        raise ApiError(0, "Unknown Clipper timed out") from e
+    except Exception as e:
+        raise ApiError(0, f"can't reach Unknown Clipper ({type(e).__name__})") from e
+
+
+async def _fetch_job_inspect(job_id: Any) -> Dict[str, Any]:
     return await api("GET", f"/api/bot/job-inspect?job_id={quote(str(job_id).strip())}", timeout=30)
 
 
-intents = discord.Intents.default()
-client = discord.Client(intents=intents)
-tree = app_commands.CommandTree(client)
-
-COL = 0xF59E0B
-EMOJI = {"done": "✅", "running": "🏃", "queued": "🕐", "error": "🔴", "rendering": "🎬"}
+_status_cache: Dict[str, Any] = {"at": 0.0, "data": None}
 
 
-def not_linked_embed():
+async def site_status(force: bool = False) -> Dict[str, Any]:
+    now = time.monotonic()
+    if not force and _status_cache["data"] is not None and (now - _status_cache["at"]) < 20:
+        return _status_cache["data"]
+    data = await api("GET", "/api/bot/status", timeout=25)
+    _status_cache["at"] = now
+    _status_cache["data"] = data
+    return data
+
+
+async def site_ping() -> Tuple[bool, int]:
+    session = await client.get_session()
+    t0 = time.perf_counter()
+    try:
+        async with session.get(
+            BASE + "/login",
+            timeout=aiohttp.ClientTimeout(total=15),
+        ) as r:
+            return (200 <= r.status < 400), round((time.perf_counter() - t0) * 1000)
+    except Exception:
+        return False, 0
+
+
+def not_linked_embed() -> discord.Embed:
     return discord.Embed(
         title="🔗 Not linked yet",
-        description=("Run **/link** to get a 6-digit code, then enter it on the Unknown Clipper website:\n"
-                     "**Settings (gear) → Security → Discord → Link code**. "
-                     "After that I can act on your Unknown Clipper account."),
-        color=COL)
+        description=(
+            "Run **/link** to get a 6-digit code, then enter it on the Unknown Clipper website:\n"
+            "**Settings (gear) → Security → Discord → Link code**.\n"
+            "After that your Discord profile is linked to your Unknown Clipper account."
+        ),
+        color=COL,
+    )
 
 
-@tree.command(name="status", description="Is the Unknown Clipper website up? How many users and jobs?", guild=GUILD)
+async def build_status_embed(force: bool = False) -> discord.Embed:
+    up, ms = await site_ping()
+    emb = discord.Embed(
+        title="UNKNOWN CLIPPER — Status",
+        color=COL_OK if up else COL_ERR,
+        timestamp=discord.utils.utcnow(),
+    )
+    emb.add_field(
+        name="Website",
+        value=f"🟢 Online (`{ms} ms`)" if up else "🔴 **OFFLINE**",
+        inline=False,
+    )
+    try:
+        s = await site_status(force=force)
+        emb.add_field(
+            name="Users",
+            value=(
+                f"Total **{num(s.get('users_total'))}** · "
+                f"signed-in now **{num(s.get('users_signed_in'))}** · "
+                f"active 7d **{num(s.get('users_active_7d'))}** · "
+                f"signups today **{num(s.get('signups_today'))}**"
+            ),
+            inline=False,
+        )
+        emb.add_field(
+            name="Jobs",
+            value=(
+                f"🏃 running **{num(s.get('jobs_running'))}** · "
+                f"🕐 waiting **{num(s.get('jobs_waiting'))}** · "
+                f"🎬 rendering **{num(s.get('clips_making'))}** · "
+                f"🔴 live **{num(s.get('live_now'))}**"
+            ),
+            inline=False,
+        )
+        emb.add_field(
+            name="Server",
+            value=(
+                f"AI: {s.get('ai_provider') or '?'} — {trunc(s.get('ai_model') or '?', 60)}"
+                f"{' ✅' if s.get('ai_ready') else ' ❌'} · "
+                f"disk free **{num(s.get('disk_free_gb'))} GB** · app v{s.get('release') or '?'}"
+            ),
+            inline=False,
+        )
+    except ApiError as e:
+        emb.add_field(name="API", value=f"⚠️ Status API error: {trunc(e.detail, 150)}", inline=False)
+
+    emb.set_footer(text=BASE_HOST)
+    return emb
+
+
+async def build_myjobs_embed(
+    user_id: int, page: int = 0
+) -> Tuple[Optional[discord.Embed], Optional[str], int, int]:
+    data = await api("GET", f"/api/bot/jobs?discord_id={user_id}", timeout=30)
+    if not data.get("linked"):
+        return not_linked_embed(), None, 0, 1
+
+    jobs: List[dict] = data.get("jobs") or []
+    if not jobs:
+        return None, "No jobs yet — try **/addjob** with a video link.", 0, 1
+
+    total_pages = max(1, (len(jobs) + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = max(0, min(page, total_pages - 1))
+    slice_jobs = jobs[page * PAGE_SIZE : (page + 1) * PAGE_SIZE]
+
+    emb = discord.Embed(
+        title="🎬 Your Unknown Clipper Jobs",
+        color=COL,
+        description=f"Account: `{data.get('email', 'unknown')}`",
+        timestamp=discord.utils.utcnow(),
+    )
+    for j in slice_jobs:
+        when = f" · <t:{int(j['created'])}:R>" if j.get("created") else ""
+        status = j.get("status") or "unknown"
+        emb.add_field(
+            name=trunc(j.get("title") or j.get("id") or "Job", 90),
+            inline=False,
+            value=(
+                f"{EMOJI.get(status, '•')} **{status}** · "
+                f"{trunc(j.get('stage') or '—', 70)} · "
+                f"🎞️ {j.get('clips', 0)} clips · {_progress_bar(j.get('progress'))}{when}"
+            ),
+        )
+    emb.set_footer(text=f"Page {page + 1}/{total_pages} · {len(jobs)} total job(s)")
+    return emb, None, page, total_pages
+
+
+def _report_belongs_to_user(
+    report: dict,
+    discord_id: int,
+    email: str,
+    job_ids: Set[str],
+) -> bool:
+    if report.get("discord_id") is not None and str(report.get("discord_id")) == str(discord_id):
+        return True
+    rep_email = (report.get("email") or "").strip().lower()
+    if email and rep_email and rep_email == email:
+        return True
+    if report.get("job") and str(report.get("job")) in job_ids:
+        return True
+    return False
+
+
+async def build_errors_embed(
+    user_id: int, scope: str, page: int = 0
+) -> Tuple[Optional[discord.Embed], Optional[str], int, int]:
+    user_email = ""
+    user_job_ids: Set[str] = set()
+
+    if scope == "mine":
+        job_data = await api("GET", f"/api/bot/jobs?discord_id={user_id}", timeout=25)
+        if not job_data.get("linked"):
+            return not_linked_embed(), None, 0, 1
+        user_email = (job_data.get("email") or "").strip().lower()
+        user_job_ids = {
+            str(j.get("id"))
+            for j in (job_data.get("jobs") or [])
+            if j.get("id") is not None
+        }
+
+    data = await api("GET", "/api/bot/reports", timeout=30)
+    reps: List[dict] = [r for r in (data.get("reports") or []) if isinstance(r, dict)]
+
+    if scope == "mine":
+        reps = [
+            r for r in reps
+            if _report_belongs_to_user(r, user_id, user_email, user_job_ids)
+        ]
+        if not reps:
+            return (
+                None,
+                f"✅ No clip errors found for your account (`{user_email or 'linked'}`).",
+                0,
+                1,
+            )
+
+    if not reps:
+        return None, "✅ No clip errors right now.", 0, 1
+
+    total_count = len(reps) if scope == "mine" else (data.get("total") or len(reps))
+    total_pages = max(1, (len(reps) + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = max(0, min(page, total_pages - 1))
+    slice_reps = reps[page * PAGE_SIZE : (page + 1) * PAGE_SIZE]
+
+    if scope == "mine":
+        emb = discord.Embed(
+            title=f"🔴 Your Clip Errors ({total_count})",
+            color=COL_ERR,
+            description=f"Account: `{user_email}`" if user_email else None,
+            timestamp=discord.utils.utcnow(),
+        )
+    else:
+        emb = discord.Embed(
+            title=f"🔴 Latest Clip Errors ({total_count})",
+            color=COL_ERR,
+            timestamp=discord.utils.utcnow(),
+        )
+
+    for r in slice_reps:
+        owner_tag = f"User: `{r.get('email')}`\n" if scope == "all" and r.get("email") else ""
+        when = f"\nReported <t:{int(r['created'])}:R>" if r.get("created") else ""
+        emb.add_field(
+            name=trunc(r.get("title") or r.get("clip_title") or "clip", 90),
+            inline=False,
+            value=(
+                f"{owner_tag}{trunc(r.get('error'), 220)}\n"
+                f"*{trunc(r.get('why') or r.get('tip') or 'No extra details', 180)}*{when}"
+            ),
+        )
+    emb.set_footer(text=f"Page {page + 1}/{total_pages}")
+    return emb, None, page, total_pages
+
+
+# ------------------------------------------------------------------ Interactive Views
+
+
+class _BaseView(discord.ui.View):
+    def __init__(self, timeout: float = 300):
+        super().__init__(timeout=timeout)
+        self.message: Optional[discord.Message] = None
+
+    def _add_site_button(self):
+        if BASE.startswith(("http://", "https://")):
+            self.add_item(
+                discord.ui.Button(
+                    label="Open Unknown Clipper",
+                    style=discord.ButtonStyle.link,
+                    url=BASE,
+                    row=1,
+                )
+            )
+
+    async def on_timeout(self):
+        for item in self.children:
+            if isinstance(item, discord.ui.Button) and item.style != discord.ButtonStyle.link:
+                item.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except discord.HTTPException:
+                pass
+
+
+class StatusView(_BaseView):
+    def __init__(self):
+        super().__init__(timeout=300)
+        self._add_site_button()
+
+    @discord.ui.button(label="Refresh", style=discord.ButtonStyle.secondary, emoji="🔄", row=0)
+    async def refresh(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer()
+        emb = await build_status_embed(force=True)
+        await interaction.edit_original_response(embed=emb, view=self)
+
+
+class MyJobsView(_BaseView):
+    def __init__(self, owner_id: int, page: int = 0, total_pages: int = 1):
+        super().__init__(timeout=300)
+        self.owner_id = owner_id
+        self.page = page
+        self.total_pages = total_pages
+        self._sync_buttons()
+        self._add_site_button()
+
+    def _sync_buttons(self):
+        show_paging = self.total_pages > 1
+        self.prev_btn.disabled = (not show_paging) or (self.page <= 0)
+        self.next_btn.disabled = (not show_paging) or (self.page >= self.total_pages - 1)
+
+    async def _update(self, interaction: discord.Interaction, new_page: int):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("Only the command owner can use these buttons.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        try:
+            emb, msg, self.page, self.total_pages = await build_myjobs_embed(self.owner_id, new_page)
+            self._sync_buttons()
+            if emb:
+                await interaction.edit_original_response(embed=emb, content=None, view=self)
+            else:
+                await interaction.edit_original_response(embed=None, content=msg, view=self)
+        except ApiError as e:
+            await interaction.followup.send(f"⚠️ Unknown Clipper: {trunc(e.detail, 200)}", ephemeral=True)
+
+    @discord.ui.button(label="Prev", style=discord.ButtonStyle.secondary, emoji="◀", row=0)
+    async def prev_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._update(interaction, self.page - 1)
+
+    @discord.ui.button(label="Refresh", style=discord.ButtonStyle.secondary, emoji="🔄", row=0)
+    async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._update(interaction, self.page)
+
+    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary, emoji="▶", row=0)
+    async def next_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._update(interaction, self.page + 1)
+
+
+class ErrorsView(_BaseView):
+    def __init__(self, owner_id: int, scope: str, page: int = 0, total_pages: int = 1):
+        super().__init__(timeout=300)
+        self.owner_id = owner_id
+        self.scope = scope
+        self.page = page
+        self.total_pages = total_pages
+        self._sync_buttons()
+        self._add_site_button()
+
+    def _sync_buttons(self):
+        show_paging = self.total_pages > 1
+        self.prev_btn.disabled = (not show_paging) or (self.page <= 0)
+        self.next_btn.disabled = (not show_paging) or (self.page >= self.total_pages - 1)
+
+    async def _update(self, interaction: discord.Interaction, new_page: int):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("Only the command owner can use these buttons.", ephemeral=True)
+            return
+        if self.scope == "all" and not is_admin_member(interaction.user):
+            await interaction.response.send_message("⛔ Admin role required.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        try:
+            emb, msg, self.page, self.total_pages = await build_errors_embed(
+                self.owner_id, self.scope, new_page
+            )
+            self._sync_buttons()
+            if emb:
+                await interaction.edit_original_response(embed=emb, content=None, view=self)
+            else:
+                await interaction.edit_original_response(embed=None, content=msg, view=self)
+        except ApiError as e:
+            await interaction.followup.send(f"⚠️ Unknown Clipper: {trunc(e.detail, 200)}", ephemeral=True)
+
+    @discord.ui.button(label="Prev", style=discord.ButtonStyle.secondary, emoji="◀", row=0)
+    async def prev_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._update(interaction, self.page - 1)
+
+    @discord.ui.button(label="Refresh", style=discord.ButtonStyle.secondary, emoji="🔄", row=0)
+    async def refresh_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._update(interaction, self.page)
+
+    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary, emoji="▶", row=0)
+    async def next_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._update(interaction, self.page + 1)
+
+
+# ------------------------------------------------------------------ Slash Commands
+
+
+@tree.command(name="status", description="Is Unknown Clipper up? How many users and jobs?", guild=GUILD)
 async def cmd_status(interaction: discord.Interaction):
     await interaction.response.defer()
-    up, ms = await site_ping()
-    emb = discord.Embed(title="Unknown Clipper status", color=0x22C55E if up else 0xEF4444)
-    emb.add_field(name="Website", value=f"{'🟢 Online' if up else '🔴 **OFFLINE**'} ({ms} ms)" if up else "🔴 **OFFLINE**", inline=False)
-    try:
-        s = await unknown_clipper_status()
-        emb.add_field(name="Users", value=f"Total **{num(s.get('users_total'))}** · signed-in now **{num(s.get('users_signed_in'))}** · "
-                                          f"active this week **{num(s.get('users_active_7d'))}** · signups today **{num(s.get('signups_today'))}**", inline=False)
-        emb.add_field(name="Jobs", value=f"🏃 running **{num(s.get('jobs_running'))}** · 🕐 waiting **{num(s.get('jobs_waiting'))}** · "
-                                         f"🎬 clips rendering **{num(s.get('clips_making'))}** · 🔴 live now **{num(s.get('live_now'))}**", inline=False)
-        emb.add_field(name="Server", value=f"AI: {s.get('ai_provider') or '?'} — {trunc(s.get('ai_model'), 60)}"
-                                           f"{' ✅' if s.get('ai_ready') else ' ❌'} · disk free **{num(s.get('disk_free_gb'))} GB** · app v{s.get('release') or '?'}", inline=False)
-    except ApiError as e:
-        emb.add_field(name="API", value=f"⚠️ status API error: {trunc(e.detail, 150)}", inline=False)
-    await interaction.followup.send(embed=emb)
+    emb = await build_status_embed()
+    view = StatusView()
+    view.message = await interaction.followup.send(embed=emb, view=view)
 
 
 @tree.command(name="ping", description="Bot latency", guild=GUILD)
@@ -214,7 +631,7 @@ async def cmd_addjob(interaction: discord.Interaction, url: str, warp: bool = Fa
     if not jobs:
         await interaction.followup.send("Unknown Clipper accepted the job — run /myjobs here to watch it.", ephemeral=True)
         return
-    emb = discord.Embed(title="🎬 Job started on Unknown Clipper", color=0x22C55E)
+    emb = discord.Embed(title="🎬 Job started on Unknown Clipper", color=COL_OK)
     for j in jobs[:5]:
         emb.add_field(name=trunc(j.get("title") or j.get("id"), 90), inline=False,
                       value=f"{EMOJI.get(j.get('status'), '•')} {j.get('status')} · {trunc(j.get('stage'), 80)}\n"
@@ -260,48 +677,35 @@ async def cmd_unlink(interaction: discord.Interaction):
                                     else "You weren't linked.", ephemeral=True)
 
 
-@tree.command(name="myjobs", description="Your latest Unknown Clipper jobs", guild=GUILD)
+@tree.command(name="myjobs", description="Your latest Unknown Clipper jobs (paginated)", guild=GUILD)
 async def cmd_myjobs(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
     try:
-        data = await api("GET", f"/api/bot/jobs?discord_id={interaction.user.id}", timeout=30)
+        emb, msg, page, total_pages = await build_myjobs_embed(interaction.user.id, 0)
     except ApiError as e:
         await interaction.followup.send(f"⚠️ Unknown Clipper: {trunc(e.detail, 200)}", ephemeral=True)
         return
-    if not data.get("linked"):
-        await interaction.followup.send(embed=not_linked_embed(), ephemeral=True)
-        return
-    jobs = data.get("jobs") or []
-    if not jobs:
-        await interaction.followup.send("No jobs yet — try **/addjob** with a video link.", ephemeral=True)
-        return
-    emb = discord.Embed(title="🎬 Your Unknown Clipper jobs", color=COL,
-                        description=f"Account: {data.get('email')}")
-    for j in jobs[:5]:
-        when = f" · <t:{int(j['created'])}:R>" if j.get("created") else ""
-        emb.add_field(name=trunc(j.get("title") or j.get("id"), 90), inline=False,
-                      value=f"{EMOJI.get(j.get('status'), '•')} **{j.get('status')}** · {trunc(j.get('stage'), 70)} · "
-                            f"🎞️ {j.get('clips')} clips · {_progress_bar(j.get('progress'))}{when}")
-    await interaction.followup.send(embed=emb, ephemeral=True)
+    view = MyJobsView(interaction.user.id, page, total_pages)
+    if emb:
+        view.message = await interaction.followup.send(embed=emb, view=view, ephemeral=True)
+    else:
+        view.message = await interaction.followup.send(content=msg, ephemeral=True)
 
 
-@tree.command(name="errors", description="Latest clip errors Unknown Clipper reported", guild=GUILD)
+@tree.command(name="errors", description="Clip errors: yours, or all errors with the admin role", guild=GUILD)
 async def cmd_errors(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
+    scope = "all" if is_admin_member(interaction.user) else "mine"
     try:
-        data = await api("GET", "/api/bot/reports", timeout=30)
+        emb, msg, page, total_pages = await build_errors_embed(interaction.user.id, scope, 0)
     except ApiError as e:
         await interaction.followup.send(f"⚠️ Unknown Clipper: {trunc(e.detail, 200)}", ephemeral=True)
         return
-    reps = data.get("reports") or []
-    if not reps:
-        await interaction.followup.send("✅ No clip errors right now.", ephemeral=True)
-        return
-    emb = discord.Embed(title=f"🔴 Latest clip errors ({data.get('total') or len(reps)})", color=0xEF4444)
-    for r in reps[:5]:
-        emb.add_field(name=trunc(r.get("title") or r.get("clip_title") or "clip", 90), inline=False,
-                      value=f"{trunc(r.get('error'), 220)}\n*{trunc(r.get('why') or r.get('tip'), 180)}*")
-    await interaction.followup.send(embed=emb, ephemeral=True)
+    view = ErrorsView(interaction.user.id, scope, page, total_pages)
+    if emb:
+        view.message = await interaction.followup.send(embed=emb, view=view, ephemeral=True)
+    else:
+        view.message = await interaction.followup.send(content=msg, ephemeral=True)
 
 
 @tree.command(name="job", description="Inspect one Unknown Clipper job by its job code", guild=GUILD)
@@ -350,7 +754,7 @@ async def cmd_errorclip(interaction: discord.Interaction, job_id: str):
             f"✅ No clip errors in job `{data.get('id')}` ({trunc(data.get('title') or '', 60)} · "
             f"{num(data.get('clips_done'))} done, {len(data.get('clips') or [])} clips).", ephemeral=True)
         return
-    emb = discord.Embed(title=f"🔴 Clip errors in job {short}…", color=0xEF4444)
+    emb = discord.Embed(title=f"🔴 Clip errors in job {short}…", color=COL_ERR)
     if data.get("error"):
         emb.add_field(name="Whole job failed", inline=False,
                       value=f"{trunc(data.get('error'), 300)}\n*{trunc(data.get('why') or data.get('tip'), 180)}*")
@@ -366,38 +770,27 @@ async def cmd_errorclip(interaction: discord.Interaction, job_id: str):
 @tree.command(name="help", description="What can this bot do?", guild=GUILD)
 async def cmd_help(interaction: discord.Interaction):
     emb = discord.Embed(title="UNKNOWN CLIPPER — commands", color=COL, description=
-                        "**/status** — website up? users signed in? jobs running?\n"
+                        "**/status** — website up? users signed in? jobs running? (updates with the 🔄 button)\n"
                         "**/ping** — bot latency\n"
                         "**/addjob** `<url>` — start a job on Unknown Clipper as your linked account\n"
                         "**/link** — get a code to link Discord ↔ Unknown Clipper\n"
                         "**/unlink** — remove the link\n"
-                        "**/myjobs** — your latest jobs\n"
-                        "**/errors** — latest clip failures (with reason + tip)\n"
+                        "**/myjobs** — your latest jobs (Prev/Next pages + Refresh)\n"
+                        "**/errors** — your clip failures; the admin role sees everyone's\n"
                         "**/job** `<job code>` — one job's status, progress and clips\n"
                         "**/errorclip** `<job code>` — just the failed clips of one job, with reasons\n"
                         "New errors and up/down events are also auto-posted to the admin channel if one is configured.\n"
-                        "**Auto-update:** the bot checks GitHub for a newer bot.py every 30 minutes and restarts itself when one is pushed (disable with BOT_AUTO_UPDATE=0).")
+                        "The bot also updates itself from GitHub when a new version is pushed (BOT_AUTO_UPDATE=0 disables).")
     await interaction.response.send_message(embed=emb, ephemeral=True)
 
 
-_synced = False
 _startup_checked = False
 
 
 @client.event
 async def on_ready():
-    global _synced, _startup_checked
-    log.info("Logged in as %s | guild sync: %s", client.user, GUILD_ID or "global")
-    if not _synced:                       # once per process: on_ready fires again on every reconnect,
-        _synced = True                    # and re-syncing then only earns Discord rate limits
-        try:
-            if GUILD:
-                await tree.sync(guild=GUILD)
-            else:
-                await tree.sync()
-            log.info("Slash commands synced.")
-        except Exception:
-            log.exception("Command sync failed")
+    global _startup_checked
+    log.info("Logged in as %s | guild sync: %s", client.user, GUILD_ID_INT or "global")
     for loop in (errors_loop, health_loop, presence_loop):
         if not loop.is_running():
             loop.start()
@@ -435,7 +828,7 @@ async def _admin_channel():
     return ch
 
 
-_seen_reports = {}          # report key -> None, oldest first; capped so it cannot grow for months
+_seen_reports: Dict[Any, None] = {}          # report key -> None, oldest first; capped so it cannot grow for months
 _reports_primed = False
 
 
@@ -480,7 +873,7 @@ async def _errors_tick():
             break
     for r in fresh:
         _remember(_report_key(r))
-        emb = discord.Embed(title="🔴 New clip error on Unknown Clipper", color=0xEF4444)
+        emb = discord.Embed(title="🔴 New clip error on Unknown Clipper", color=COL_ERR)
         emb.add_field(name="Video", value=trunc(r.get("title") or "?", 120) or "?", inline=False)
         emb.add_field(name="Clip", value=trunc(r.get("clip_title") or r.get("clip") or "whole video", 120) or "?", inline=False)
         if r.get("email"):
@@ -518,7 +911,7 @@ _health = {"up": None, "since": 0, "alerted_at": 0}
 
 def health_transition(state, up, now):
     """One health observation. Mutates state; returns (kind, minutes) with kind in
-    None | "down" | "still_down" | "up" \u2014 what (if anything) to tell the admin channel.
+    None | "down" | "still_down" | "up" — what (if anything) to tell the admin channel.
     The first observation counts as a transition, so a bot that starts mid-outage still
     sends the initial DOWN alert instead of a stray "still down" note a minute later."""
     if state["up"] is None:
@@ -546,13 +939,13 @@ async def _health_tick():
     if ch is None:
         return
     if kind == "up":
-        title, color = "🟢 Unknown Clipper is back online", 0x22C55E
+        title, color = "🟢 Unknown Clipper is back online", COL_OK
         desc = f"It's responding again ({ms} ms). Downtime was about **{mins} min**."
     elif kind == "down":
-        title, color = "🔴 Unknown Clipper appears DOWN", 0xEF4444
+        title, color = "🔴 Unknown Clipper appears DOWN", COL_ERR
         desc = "The login page stopped responding. Next check in 60s; I'll re-alert every 15 min while it's down."
     else:
-        title, color = "🔴 Unknown Clipper still DOWN", 0xEF4444
+        title, color = "🔴 Unknown Clipper still DOWN", COL_ERR
         desc = f"Down for about **{mins} min** so far."
     try:
         await ch.send(embed=discord.Embed(title=title, color=color, description=desc))
@@ -579,17 +972,17 @@ async def _health_loop_error(error):
 
 async def _presence_tick():
     try:
-        s = await unknown_clipper_status()
+        s = await site_status()
     except ApiError:
         try:
-            await client.change_presence(activity=discord.Activity(type=discord.ActivityType.watching, name=BASE.replace("https://", "")))
+            await client.change_presence(activity=discord.Activity(type=discord.ActivityType.watching, name=BASE_HOST))
         except Exception:
             pass
         return
     texts = [f"👥 {num(s.get('users_signed_in'))} signed in",
              f"🎬 {num(s.get('jobs_running'))} jobs running",
              f"👤 {num(s.get('users_total'))} users",
-             BASE.replace("https://", "")]
+             BASE_HOST]
     idx = int(time.time() // 60) % len(texts)
     try:
         await client.change_presence(activity=discord.Activity(type=discord.ActivityType.watching, name=texts[idx]))

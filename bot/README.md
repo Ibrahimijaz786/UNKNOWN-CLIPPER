@@ -48,6 +48,7 @@ The bot talks to your Unknown Clipper server with a private token. It has alread
    | `UNKNOWN_CLIPPER_URL` | `https://unknownclipping.dpdns.org` |
    | `ADMIN_CHANNEL_ID` | ID of an admin-only channel for alerts (right-click channel → *Copy Channel ID*; enable **Developer Mode** in Discord settings first). Leave empty to disable auto-alerts. |
    | `GUILD_ID` | your server's ID (right-click server icon → *Copy Server ID*) — makes slash commands appear instantly |
+| `ADMIN_ROLE_ID` | Discord role allowed to see ALL users' errors in `/errors` (optional; defaults to the server's admin role) |
 5. **Start** the server. In the console you should see `Logged in as UNKNOWN CLIPPER…` and `Slash commands synced.`
 6. In Discord, run **/status** — you should get the live site/users/jobs embed.
 
@@ -70,8 +71,8 @@ The bot talks to your Unknown Clipper server with a private token. It has alread
 | `/addjob <url> [warp]` | Start a job from a YouTube/Twitch/Kick link as your linked account (playlists/channels expand like the website) |
 | `/link` | Get a fresh link code (valid 10 minutes) |
 | `/unlink` | Remove your Discord ↔ Unknown Clipper link |
-| `/myjobs` | Your 5 latest jobs with status + progress |
-| `/errors` | Latest clip failures with reason + tip |
+| `/myjobs` | Your latest jobs with status + progress, paginated (Prev/Next/Refresh buttons) |
+| `/errors` | Your clip failures with reason + tip, paginated; members with the admin role see everyone's |
 | `/job <job code>` | One job's status, progress and every clip (the code may be shortened when it matches only one job) |
 | `/errorclip <job code>` | Just the failed clips of one job, with the plain-English reason + tip |
 | `/help` | Command list |
