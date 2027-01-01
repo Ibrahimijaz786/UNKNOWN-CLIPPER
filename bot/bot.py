@@ -51,7 +51,8 @@ except Exception:
 
 
 # Tiny .env loader (panel Variables are the normal way; this is for running locally)
-_env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+_bot_file = globals().get("__file__") or os.path.join(os.getcwd(), "bot.py")
+_env_path = os.path.join(os.path.dirname(os.path.abspath(_bot_file)), ".env")
 if os.path.exists(_env_path):
     with open(_env_path, encoding="utf-8") as _f:
         for _ln in _f:
@@ -100,8 +101,8 @@ def _normalize_url(url: str) -> str:
     return u
 
 
-TOKEN = _env_str("DISCORD_TOKEN")
-BOT_TOKEN = _env_str("UNKNOWN_CLIPPER_BOT_TOKEN", "PEAKCUT_BOT_TOKEN")
+TOKEN = _env_str("DISCORD_TOKEN") or _env_str("DISCORD_BOT_TOKEN") or _env_str("TOKEN")
+BOT_TOKEN = _env_str("UNKNOWN_CLIPPER_BOT_TOKEN", "PEAKCUT_BOT_TOKEN") or _env_str("UC_BOT_TOKEN")
 BASE = _normalize_url(
     _env_str("UNKNOWN_CLIPPER_URL", "PEAKCUT_URL", "https://unknownclipping.dpdns.org")
 )
@@ -112,18 +113,18 @@ ADMIN_ROLE_ID = _env_int("ADMIN_ROLE_ID", default=1562124238242975814)
 GUILD_ID_INT = _env_int("GUILD_ID")
 GUILD = discord.Object(id=GUILD_ID_INT) if GUILD_ID_INT else None
 
-BOT_VERSION = "1.3.0"
+BOT_VERSION = "1.3.1"
 UPDATE_URL = _env_str(
     "UNKNOWN_CLIPPER_BOT_UPDATE_URL",
     default="https://raw.githubusercontent.com/Ibrahimijaz786/UNKNOWN-CLIPPER/main/bot/bot.py",
 )
 AUTO_UPDATE = _env_str("BOT_AUTO_UPDATE", default="1").lower() not in ("0", "off", "no", "false")
-_BOT_PATH = Path(__file__).resolve()
+_BOT_PATH = Path(globals().get("__file__") or os.path.join(os.getcwd(), "bot.py")).resolve()
 
 if not TOKEN:
-    raise SystemExit("❌ Missing DISCORD_TOKEN in Variables or .env.")
+    raise SystemExit("❌ Missing Discord bot token: set DISCORD_TOKEN (or DISCORD_BOT_TOKEN / TOKEN) in panel Variables or .env.")
 if not BOT_TOKEN:
-    raise SystemExit("❌ Missing UNKNOWN_CLIPPER_BOT_TOKEN (or PEAKCUT_BOT_TOKEN) in Variables or .env.")
+    raise SystemExit("❌ Missing Unknown Clipper bot token: set UNKNOWN_CLIPPER_BOT_TOKEN (or PEAKCUT_BOT_TOKEN / UC_BOT_TOKEN) in panel Variables or .env.")
 
 HEADERS = {"X-Bot-Token": BOT_TOKEN}
 COL = 0xF59E0B
@@ -1173,4 +1174,11 @@ async def _update_loop_error(error):
 
 
 if __name__ == "__main__":
-    client.run(TOKEN)
+    try:
+        client.run(TOKEN)
+    except discord.LoginFailure:
+        log.error("❌ Discord rejected the bot token (login failure) — re-copy the token from the Developer Portal into your panel Variables (or .env) and restart.")
+        raise SystemExit(1)
+    except discord.PrivilegedIntentsRequired:
+        log.error("❌ Discord requires a privileged intent that is not enabled — in the Developer Portal (Bot section) enable the privileged gateway intents, then restart.")
+        raise SystemExit(1)
