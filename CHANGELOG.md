@@ -6,6 +6,8 @@ notes, which are generated from these entries.
 
 ## Unreleased
 
+- Discord bot hardening: the background alert loops (new clip errors, site up/down, presence) now log and self-restart after a bad tick instead of dying silently; slash commands sync once per process instead of on every reconnect; a bot that starts while the site is down alerts immediately; `/status` and the presence line never show blank values; the seen-errors memory is capped; and the bot logs with timestamps instead of bare prints.
+
 ## 1.4.5 — 2027-01-01
 
 - Jobs no longer fail with "The AI is not set up for this account" when the account has a key: the Clips scoring, cutting and verification batches now keep the job's account context on their worker threads (their AI keys are per account).

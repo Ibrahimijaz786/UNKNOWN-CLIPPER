@@ -21,7 +21,7 @@ Configuration (environment variables, or a .env file beside bot.py):
   GUILD_ID            your Discord server id — commands appear instantly (optional;
                       without it commands sync globally, which can take up to an hour)
 """
-import asyncio
+import logging
 import os
 import time
 
@@ -38,6 +38,9 @@ import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import tasks
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("unknown-clipper-bot")
 
 TOKEN = os.environ.get("DISCORD_TOKEN", "").strip()
 BOT_TOKEN = (os.environ.get("UNKNOWN_CLIPPER_BOT_TOKEN") or os.environ.get("PEAKCUT_BOT_TOKEN", "")).strip()
@@ -90,6 +93,11 @@ def trunc(s, n=200):
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+def num(v):
+    """A status-API number for display: the value, or '?' when the server left it out (never a bare None)."""
+    return "?" if v is None else v
+
+
 _status_cache = {"at": 0, "data": None}
 
 
@@ -132,16 +140,16 @@ def not_linked_embed():
 async def cmd_status(interaction: discord.Interaction):
     await interaction.response.defer()
     up, ms = await site_ping()
-    emb = discord.Embed(title="UNKNOWN CLIPPER — Unknown Clipper status", color=0x22C55E if up else 0xEF4444)
+    emb = discord.Embed(title="Unknown Clipper status", color=0x22C55E if up else 0xEF4444)
     emb.add_field(name="Website", value=f"{'🟢 Online' if up else '🔴 **OFFLINE**'} ({ms} ms)" if up else "🔴 **OFFLINE**", inline=False)
     try:
         s = await unknown_clipper_status()
-        emb.add_field(name="Users", value=f"Total **{s.get('users_total')}** · signed-in now **{s.get('users_signed_in')}** · "
-                                          f"active this week **{s.get('users_active_7d')}** · signups today **{s.get('signups_today')}**", inline=False)
-        emb.add_field(name="Jobs", value=f"🏃 running **{s.get('jobs_running')}** · 🕐 waiting **{s.get('jobs_waiting')}** · "
-                                         f"🎬 clips rendering **{s.get('clips_making')}** · 🔴 live now **{s.get('live_now')}**", inline=False)
-        emb.add_field(name="Server", value=f"AI: {s.get('ai_provider')} — {trunc(s.get('ai_model'), 60)}"
-                                           f"{' ✅' if s.get('ai_ready') else ' ❌'} · disk free **{s.get('disk_free_gb')} GB**", inline=False)
+        emb.add_field(name="Users", value=f"Total **{num(s.get('users_total'))}** · signed-in now **{num(s.get('users_signed_in'))}** · "
+                                          f"active this week **{num(s.get('users_active_7d'))}** · signups today **{num(s.get('signups_today'))}**", inline=False)
+        emb.add_field(name="Jobs", value=f"🏃 running **{num(s.get('jobs_running'))}** · 🕐 waiting **{num(s.get('jobs_waiting'))}** · "
+                                         f"🎬 clips rendering **{num(s.get('clips_making'))}** · 🔴 live now **{num(s.get('live_now'))}**", inline=False)
+        emb.add_field(name="Server", value=f"AI: {s.get('ai_provider') or '?'} — {trunc(s.get('ai_model'), 60)}"
+                                           f"{' ✅' if s.get('ai_ready') else ' ❌'} · disk free **{num(s.get('disk_free_gb'))} GB**", inline=False)
     except ApiError as e:
         emb.add_field(name="API", value=f"⚠️ status API error: {trunc(e.detail, 150)}", inline=False)
     await interaction.followup.send(embed=emb)
@@ -168,6 +176,9 @@ async def cmd_addjob(interaction: discord.Interaction, url: str, warp: bool = Fa
             await interaction.followup.send(f"⚠️ Unknown Clipper: {trunc(e.detail, 300)}", ephemeral=True)
         return
     jobs = data.get("jobs") or ([data["job"]] if data.get("job") else [])
+    if not jobs:
+        await interaction.followup.send("Unknown Clipper accepted the job — run /myjobs here to watch it.", ephemeral=True)
+        return
     emb = discord.Embed(title="🎬 Job started on Unknown Clipper", color=0x22C55E)
     for j in jobs[:5]:
         emb.add_field(name=trunc(j.get("title") or j.get("id"), 90), inline=False,
@@ -190,10 +201,14 @@ async def cmd_link(interaction: discord.Interaction):
     except ApiError as e:
         await interaction.followup.send(f"⚠️ Unknown Clipper: {trunc(e.detail, 200)}", ephemeral=True)
         return
+    try:
+        mins = max(1, round(int(float(data.get('expires_in') or 600)) / 60))
+    except (TypeError, ValueError):
+        mins = 10
     emb = discord.Embed(title="🔗 Link your Unknown Clipper account", color=COL)
     emb.description = (f"Your 6-digit code:\n\n# {data.get('code')}\n\n"
                        f"Now open Unknown Clipper → **Settings (gear) → Security → Discord**, enter the code and press "
-                       f"**Link Discord**. Valid {int(data.get('expires_in') or 600) // 60} minutes. "
+                       f"**Link Discord**. Valid {mins} minutes. "
                        "Keep it secret — whoever enters it links *their* website account to *this* Discord profile.")
     await interaction.followup.send(embed=emb, ephemeral=True)
 
@@ -247,7 +262,7 @@ async def cmd_errors(interaction: discord.Interaction):
     if not reps:
         await interaction.followup.send("✅ No clip errors right now.", ephemeral=True)
         return
-    emb = discord.Embed(title=f"🔴 Latest clip errors ({data.get('total')})", color=0xEF4444)
+    emb = discord.Embed(title=f"🔴 Latest clip errors ({data.get('total') or len(reps)})", color=0xEF4444)
     for r in reps[:5]:
         emb.add_field(name=trunc(r.get("title") or r.get("clip_title") or "clip", 90), inline=False,
                       value=f"{trunc(r.get('error'), 220)}\n*{trunc(r.get('why') or r.get('tip'), 180)}*")
@@ -268,17 +283,23 @@ async def cmd_help(interaction: discord.Interaction):
     await interaction.response.send_message(embed=emb, ephemeral=True)
 
 
+_synced = False
+
+
 @client.event
 async def on_ready():
-    print(f"Logged in as {client.user} | guild sync: {GUILD_ID or 'global'}")
-    try:
-        if GUILD:
-            await tree.sync(guild=GUILD)
-        else:
-            await tree.sync()
-        print("Slash commands synced.")
-    except Exception as e:
-        print("Command sync failed:", type(e).__name__, e)
+    global _synced
+    log.info("Logged in as %s | guild sync: %s", client.user, GUILD_ID or "global")
+    if not _synced:                       # once per process: on_ready fires again on every reconnect,
+        _synced = True                    # and re-syncing then only earns Discord rate limits
+        try:
+            if GUILD:
+                await tree.sync(guild=GUILD)
+            else:
+                await tree.sync()
+            log.info("Slash commands synced.")
+        except Exception:
+            log.exception("Command sync failed")
     for loop in (errors_loop, health_loop, presence_loop):
         if not loop.is_running():
             loop.start()
@@ -286,7 +307,7 @@ async def on_ready():
 
 @tree.error
 async def on_tree_error(interaction: discord.Interaction, error):
-    print("command error:", repr(error))
+    log.error("command error: %r", error)
     try:
         if interaction.response.is_done():
             await interaction.followup.send("⚠️ Something went wrong — check the bot console logs.", ephemeral=True)
@@ -310,16 +331,23 @@ async def _admin_channel():
     return ch
 
 
-_seen_reports = set()
+_seen_reports = {}          # report key -> None, oldest first; capped so it cannot grow for months
 _reports_primed = False
 
 
+def _remember(key):
+    _seen_reports[key] = None
+    while len(_seen_reports) > 2000:
+        _seen_reports.pop(next(iter(_seen_reports)))
+
+
 def _report_key(r):
+    if not isinstance(r, dict):
+        return None
     return (r.get("job"), r.get("clip"), r.get("created"), r.get("made_at"))
 
 
-@tasks.loop(seconds=60)
-async def errors_loop():
+async def _errors_tick():
     if not ADMIN_CHANNEL_ID:
         return
     ch = await _admin_channel()
@@ -330,14 +358,24 @@ async def errors_loop():
         data = await api("GET", "/api/bot/reports", timeout=30)
     except ApiError:
         return
-    reps = data.get("reports") or []
+    reps = [r for r in (data.get("reports") or []) if isinstance(r, dict)]
     if not _reports_primed:                      # first run: remember current errors, don't spam the backlog
-        _seen_reports.update(_report_key(r) for r in reps)
+        for r in reps:
+            k = _report_key(r)
+            if k is not None:
+                _remember(k)
         _reports_primed = True
         return
-    fresh = [r for r in reversed(reps) if _report_key(r) not in _seen_reports][:5]
+    fresh = []
+    for r in reversed(reps):
+        k = _report_key(r)
+        if k is None or k in _seen_reports:
+            continue
+        fresh.append(r)
+        if len(fresh) >= 5:
+            break
     for r in fresh:
-        _seen_reports.add(_report_key(r))
+        _remember(_report_key(r))
         emb = discord.Embed(title="🔴 New clip error on Unknown Clipper", color=0xEF4444)
         emb.add_field(name="Video", value=trunc(r.get("title") or "?", 120) or "?", inline=False)
         emb.add_field(name="Clip", value=trunc(r.get("clip_title") or r.get("clip") or "whole video", 120) or "?", inline=False)
@@ -350,52 +388,92 @@ async def errors_loop():
             emb.add_field(name="Try", value=trunc(r.get("tip"), 250), inline=False)
         try:
             await ch.send(embed=emb)
-        except Exception as e:
-            print("alert send failed:", type(e).__name__, e)
+        except Exception:
+            log.warning("alert send failed", exc_info=True)
+
+
+@tasks.loop(seconds=60)
+async def errors_loop():
+    try:
+        await _errors_tick()
+    except Exception:
+        log.exception("errors_loop tick failed; will retry next minute")
+
+
+@errors_loop.error
+async def _errors_loop_error(error):
+    log.error("errors_loop stopped (%r); restarting it", error)
+    try:
+        errors_loop.restart()
+    except Exception:
+        pass
 
 
 _health = {"up": None, "since": 0, "alerted_at": 0}
 
 
+def health_transition(state, up, now):
+    """One health observation. Mutates state; returns (kind, minutes) with kind in
+    None | "down" | "still_down" | "up" \u2014 what (if anything) to tell the admin channel.
+    The first observation counts as a transition, so a bot that starts mid-outage still
+    sends the initial DOWN alert instead of a stray "still down" note a minute later."""
+    if state["up"] is None:
+        state.update(up=up, since=now, alerted_at=now if not up else 0)
+        return ("down", 0) if not up else (None, 0)
+    if up and not state["up"]:
+        mins = round((now - state["since"]) / 60)
+        state.update(up=True, since=now, alerted_at=0)
+        return ("up", mins)
+    if not up and state["up"]:
+        state.update(up=False, since=now, alerted_at=now)
+        return ("down", 0)
+    if not up and now - state["alerted_at"] >= 900:
+        state.update(alerted_at=now)
+        return ("still_down", round((now - state["since"]) / 60))
+    return (None, 0)
+
+
+async def _health_tick():
+    up, ms = await site_ping()
+    kind, mins = health_transition(_health, up, time.time())
+    if kind is None:
+        return
+    ch = await _admin_channel()
+    if ch is None:
+        return
+    if kind == "up":
+        title, color = "🟢 Unknown Clipper is back online", 0x22C55E
+        desc = f"It's responding again ({ms} ms). Downtime was about **{mins} min**."
+    elif kind == "down":
+        title, color = "🔴 Unknown Clipper appears DOWN", 0xEF4444
+        desc = "The login page stopped responding. Next check in 60s; I'll re-alert every 15 min while it's down."
+    else:
+        title, color = "🔴 Unknown Clipper still DOWN", 0xEF4444
+        desc = f"Down for about **{mins} min** so far."
+    try:
+        await ch.send(embed=discord.Embed(title=title, color=color, description=desc))
+    except Exception:
+        log.warning("alert send failed", exc_info=True)
+
+
 @tasks.loop(seconds=60)
 async def health_loop():
-    up, ms = await site_ping()
-    now = time.time()
-    if _health["up"] is None:
-        _health.update(up=up, since=now)
-        return
-    if up and not _health["up"]:
-        mins = round((now - _health["since"]) / 60)
-        _health.update(up=True, since=now, alerted_at=0)
-        ch = await _admin_channel()
-        if ch:
-            try:
-                await ch.send(embed=discord.Embed(title="🟢 Unknown Clipper is back online", color=0x22C55E,
-                                                  description=f"It's responding again ({ms} ms). Downtime was about **{mins} min**."))
-            except Exception as e:
-                print("alert send failed:", type(e).__name__, e)
-    elif not up and _health["up"]:
-        _health.update(up=False, since=now, alerted_at=now)
-        ch = await _admin_channel()
-        if ch:
-            try:
-                await ch.send(embed=discord.Embed(title="🔴 Unknown Clipper appears DOWN", color=0xEF4444,
-                                                  description="The login page stopped responding. Next check in 60s; I'll re-alert every 15 min while it's down."))
-            except Exception as e:
-                print("alert send failed:", type(e).__name__, e)
-    elif not up and now - _health["alerted_at"] >= 900:
-        _health.update(alerted_at=now)
-        ch = await _admin_channel()
-        if ch:
-            try:
-                await ch.send(embed=discord.Embed(title="🔴 Unknown Clipper still DOWN", color=0xEF4444,
-                                                  description=f"Down for about **{round((now - _health['since']) / 60)} min** so far."))
-            except Exception as e:
-                print("alert send failed:", type(e).__name__, e)
+    try:
+        await _health_tick()
+    except Exception:
+        log.exception("health_loop tick failed; will retry next minute")
 
 
-@tasks.loop(seconds=60)
-async def presence_loop():
+@health_loop.error
+async def _health_loop_error(error):
+    log.error("health_loop stopped (%r); restarting it", error)
+    try:
+        health_loop.restart()
+    except Exception:
+        pass
+
+
+async def _presence_tick():
     try:
         s = await unknown_clipper_status()
     except ApiError:
@@ -404,13 +482,30 @@ async def presence_loop():
         except Exception:
             pass
         return
-    texts = [f"👥 {s.get('users_signed_in')} signed in",
-             f"🎬 {s.get('jobs_running')} jobs running",
-             f"👤 {s.get('users_total')} users",
+    texts = [f"👥 {num(s.get('users_signed_in'))} signed in",
+             f"🎬 {num(s.get('jobs_running'))} jobs running",
+             f"👤 {num(s.get('users_total'))} users",
              BASE.replace("https://", "")]
     idx = int(time.time() // 60) % len(texts)
     try:
         await client.change_presence(activity=discord.Activity(type=discord.ActivityType.watching, name=texts[idx]))
+    except Exception:
+        pass
+
+
+@tasks.loop(seconds=60)
+async def presence_loop():
+    try:
+        await _presence_tick()
+    except Exception:
+        log.exception("presence_loop tick failed; will retry next minute")
+
+
+@presence_loop.error
+async def _presence_loop_error(error):
+    log.error("presence_loop stopped (%r); restarting it", error)
+    try:
+        presence_loop.restart()
     except Exception:
         pass
 
