@@ -78,6 +78,13 @@ The bot talks to your Unknown Clipper server with a private token. It has alread
 
 ---
 
+## Auto-update
+
+The bot updates itself from GitHub. Every 30 minutes (and shortly after starting) it fetches the latest `bot.py` from the repo's `main` branch; when it differs from the running file it backs the current copy up to `bot.py.bak-<timestamp>` (keeping the last three), writes the new version, installs `requirements.txt` if it changed, posts a note to the admin channel (if set) and restarts itself in place. The downloaded file must look like `bot.py` and compile before anything is touched, and the bot never restarts more than once an hour. After the one manual redeploy that brings this feature in, future bot fixes only need a push to GitHub.
+
+- Disable with `BOT_AUTO_UPDATE=0`.
+- Point it at a fork or mirror with `UNKNOWN_CLIPPER_BOT_UPDATE_URL` (the raw `bot.py` URL; `requirements.txt` is fetched from the same place).
+
 ## Troubleshooting
 
 - **Bot doesn't come online** — check the panel console: `Set DISCORD_TOKEN…` means Variables aren't set; a login error usually means a wrong/copied-with-spaces `DISCORD_TOKEN`.

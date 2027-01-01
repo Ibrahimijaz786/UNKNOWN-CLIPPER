@@ -11,7 +11,8 @@ Slash commands:
   /help     this list
 
 Background: posts new clip errors and up/down alerts to ADMIN_CHANNEL_ID (if set),
-and rotates the bot's status line with live numbers.
+and rotates the bot's status line with live numbers. It also updates itself from GitHub
+when a new bot.py is pushed (BOT_AUTO_UPDATE=0 disables; see README "Auto-update").
 
 Configuration (environment variables, or a .env file beside bot.py):
   DISCORD_TOKEN       (required) bot token from discord.com/developers
@@ -20,10 +21,18 @@ Configuration (environment variables, or a .env file beside bot.py):
   ADMIN_CHANNEL_ID    channel id for error + up/down alerts (optional)
   GUILD_ID            your Discord server id — commands appear instantly (optional;
                       without it commands sync globally, which can take up to an hour)
+  BOT_AUTO_UPDATE=0   disable self-update from GitHub (default on)
+  UNKNOWN_CLIPPER_BOT_UPDATE_URL  raw bot.py URL to update from (forks/private mirrors)
 """
+import asyncio
+import hashlib
 import logging
 import os
+import re
+import shutil
+import sys
 import time
+from pathlib import Path
 
 # tiny .env loader (panel Variables are the normal way; this is for running locally)
 _env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
@@ -49,6 +58,12 @@ _admin_id = (os.environ.get("ADMIN_CHANNEL_ID") or "").strip()
 ADMIN_CHANNEL_ID = int(_admin_id) if _admin_id.isdigit() else 0
 GUILD_ID = os.environ.get("GUILD_ID", "").strip()
 GUILD = discord.Object(id=int(GUILD_ID)) if GUILD_ID.isdigit() else None
+
+BOT_VERSION = "1.1.0"
+UPDATE_URL = (os.environ.get("UNKNOWN_CLIPPER_BOT_UPDATE_URL") or
+              "https://raw.githubusercontent.com/Ibrahimijaz786/UNKNOWN-CLIPPER/main/bot/bot.py").strip()
+AUTO_UPDATE = (os.environ.get("BOT_AUTO_UPDATE") or "1").strip().lower() not in ("0", "off", "no", "false")
+_BOT_PATH = Path(__file__).resolve()
 
 if not TOKEN or not BOT_TOKEN:
     raise SystemExit("Set DISCORD_TOKEN and UNKNOWN_CLIPPER_BOT_TOKEN (legacy PEAKCUT_BOT_TOKEN also works; panel Variables or a .env file). See README.md.")
@@ -157,7 +172,7 @@ async def cmd_status(interaction: discord.Interaction):
 
 @tree.command(name="ping", description="Bot latency", guild=GUILD)
 async def cmd_ping(interaction: discord.Interaction):
-    await interaction.response.send_message(f"🏓 {round(client.latency * 1000)} ms", ephemeral=True)
+    await interaction.response.send_message(f"🏓 {round(client.latency * 1000)} ms · bot v{BOT_VERSION}", ephemeral=True)
 
 
 @tree.command(name="addjob", description="Start an Unknown Clipper job from a video link (acts as your linked account)", guild=GUILD)
@@ -279,16 +294,18 @@ async def cmd_help(interaction: discord.Interaction):
                         "**/unlink** — remove the link\n"
                         "**/myjobs** — your latest jobs\n"
                         "**/errors** — latest clip failures (with reason + tip)\n"
-                        "New errors and up/down events are also auto-posted to the admin channel if one is configured.")
+                        "New errors and up/down events are also auto-posted to the admin channel if one is configured.\n"
+                        "**Auto-update:** the bot checks GitHub for a newer bot.py every 30 minutes and restarts itself when one is pushed (disable with BOT_AUTO_UPDATE=0).")
     await interaction.response.send_message(embed=emb, ephemeral=True)
 
 
 _synced = False
+_startup_checked = False
 
 
 @client.event
 async def on_ready():
-    global _synced
+    global _synced, _startup_checked
     log.info("Logged in as %s | guild sync: %s", client.user, GUILD_ID or "global")
     if not _synced:                       # once per process: on_ready fires again on every reconnect,
         _synced = True                    # and re-syncing then only earns Discord rate limits
@@ -303,6 +320,12 @@ async def on_ready():
     for loop in (errors_loop, health_loop, presence_loop):
         if not loop.is_running():
             loop.start()
+    if AUTO_UPDATE:
+        if not update_loop.is_running():
+            update_loop.start()
+        if not _startup_checked:
+            _startup_checked = True
+            asyncio.create_task(_update_soon())
 
 
 @tree.error
@@ -506,6 +529,171 @@ async def _presence_loop_error(error):
     log.error("presence_loop stopped (%r); restarting it", error)
     try:
         presence_loop.restart()
+    except Exception:
+        pass
+
+
+# ------------------------------------------------------------------ auto-update
+# The bot updates itself from GitHub: every 30 minutes (and shortly after starting)
+# it fetches bot.py from UPDATE_URL; when the content differs from this file it backs
+# the current copy up to bot.py.bak-<stamp>, writes the new one atomically, installs
+# changed requirements, announces in the admin channel and re-executes this process.
+# Set BOT_AUTO_UPDATE=0 to disable.
+
+def _norm(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _sha(text):
+    return hashlib.sha256(_norm(text).encode("utf-8")).hexdigest()
+
+
+def _looks_like_bot(text):
+    return bool(text) and len(text) > 3000 and "BOT_VERSION" in text and "import discord" in text
+
+
+def _remote_version(text):
+    m = re.search(r'^BOT_VERSION\s*=\s*"([^"]+)"', text or "", re.M)
+    return m.group(1) if m else "?"
+
+
+async def _fetch_text(url):
+    """Plain GET with no bot headers (the update source never sees our tokens)."""
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(url, timeout=aiohttp.ClientTimeout(total=30)) as r:
+                return await r.text() if r.status == 200 else None
+    except Exception:
+        return None
+
+
+def _prune_backups(keep=3):
+    try:
+        baks = sorted(_BOT_PATH.parent.glob(_BOT_PATH.name + ".bak-*"))
+        for old in (baks[:-keep] if keep else baks):
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+async def _sync_requirements():
+    url = UPDATE_URL.rsplit("/", 1)[0] + "/requirements.txt"
+    remote = await _fetch_text(url)
+    if not remote:
+        return
+    req_path = _BOT_PATH.with_name("requirements.txt")
+    try:
+        local = req_path.read_text(encoding="utf-8") if req_path.exists() else ""
+    except OSError:
+        local = ""
+    if _norm(remote) == _norm(local):
+        return
+    try:
+        req_path.write_text(_norm(remote), encoding="utf-8")
+    except OSError:
+        log.warning("auto-update: cannot write requirements.txt", exc_info=True)
+        return
+    log.info("auto-update: requirements changed; installing from %s", req_path)
+    try:
+        if os.name == "nt":
+            proc = await asyncio.create_subprocess_shell(
+                f'"{sys.executable}" -m pip install -r "{req_path}"',
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        else:
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "pip", "install", "-r", str(req_path),
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        await asyncio.wait_for(proc.communicate(), timeout=600)
+        log.info("auto-update: pip install finished (rc=%s)", proc.returncode)
+    except Exception:
+        log.warning("auto-update: pip install failed; continuing with existing packages", exc_info=True)
+
+
+async def _announce_update(version):
+    ch = await _admin_channel()
+    if ch is None:
+        return
+    try:
+        await ch.send(embed=discord.Embed(
+            title="🔄 Discord bot updated", color=COL,
+            description=f"The bot updated itself to v{version} from GitHub and is restarting now."))
+    except Exception:
+        log.warning("auto-update announcement failed", exc_info=True)
+
+
+async def _update_once():
+    """Fetch bot.py; if it changed, back up, install, announce and re-execute. Returns True when an update was applied."""
+    if not AUTO_UPDATE:
+        return False
+    remote = await _fetch_text(UPDATE_URL)
+    if not remote:
+        log.debug("auto-update: nothing fetched from %s (offline, 404, or private repo)", UPDATE_URL)
+        return False
+    if not _looks_like_bot(remote):
+        log.warning("auto-update: fetched content does not look like bot.py; keeping current version")
+        return False
+    try:
+        local = _BOT_PATH.read_text(encoding="utf-8")
+    except OSError:
+        log.warning("auto-update: cannot read own file %s", _BOT_PATH, exc_info=True)
+        return False
+    if _sha(remote) == _sha(local):
+        return False
+    try:
+        compile(remote, str(_BOT_PATH), "exec")
+    except SyntaxError:
+        log.error("auto-update: remote bot.py does not compile; keeping current version")
+        return False
+    try:
+        last_exec = float(os.environ.get("UC_BOT_LAST_EXEC") or 0)
+    except ValueError:
+        last_exec = 0
+    if last_exec and time.time() - last_exec < 3600:
+        log.warning("auto-update: files still differ <1h after the last restart; not restarting again yet")
+        return False
+    version = _remote_version(remote)
+    await _sync_requirements()
+    try:
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        shutil.copy2(_BOT_PATH, _BOT_PATH.with_name(_BOT_PATH.name + f".bak-{stamp}"))
+        _prune_backups()
+        tmp = _BOT_PATH.with_name(_BOT_PATH.name + ".tmp")
+        tmp.write_text(_norm(remote), encoding="utf-8")
+        os.replace(tmp, _BOT_PATH)
+    except OSError:
+        log.exception("auto-update: could not write the new bot.py")
+        return False
+    log.info("auto-update: bot.py updated to v%s; restarting", version)
+    await _announce_update(version)
+    os.environ["UC_BOT_LAST_EXEC"] = str(time.time())
+    try:
+        os.execv(sys.executable, [sys.executable, str(_BOT_PATH), *sys.argv[1:]])
+    except OSError:
+        log.exception("auto-update: restart failed; restart the bot manually to load the new code")
+    return True
+
+
+async def _update_soon():
+    try:
+        await asyncio.sleep(20)
+        await _update_once()
+    except Exception:
+        log.exception("startup auto-update check failed")
+
+
+@tasks.loop(minutes=30)
+async def update_loop():
+    try:
+        await _update_once()
+    except Exception:
+        log.exception("update_loop tick failed; will retry in 30 minutes")
+
+
+@update_loop.error
+async def _update_loop_error(error):
+    log.error("update_loop stopped (%r); restarting it", error)
+    try:
+        update_loop.restart()
     except Exception:
         pass
 
