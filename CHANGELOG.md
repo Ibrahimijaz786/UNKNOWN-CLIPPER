@@ -8,6 +8,7 @@ notes, which are generated from these entries.
 
 - Discord bot hardening: the background alert loops (new clip errors, site up/down, presence) now log and self-restart after a bad tick instead of dying silently; slash commands sync once per process instead of on every reconnect; a bot that starts while the site is down alerts immediately; `/status` and the presence line never show blank values; the seen-errors memory is capped; and the bot logs with timestamps instead of bare prints.
 - Discord bot auto-update: hosted bots now check GitHub every 30 minutes (and shortly after starting), back up and install a newer `bot.py` themselves — including changed requirements — then restart in place, so bot fixes no longer need a manual redeploy. Disable with `BOT_AUTO_UPDATE=0`.
+- Discord bot: new `/job` and `/errorclip` commands inspect a job by its code — status, progress, every clip, and (for `/errorclip`) just the failed clips with their plain-English reason and tip. `/myjobs` gains progress bars and `/status` shows the app version. Backed by a small `GET /api/bot/job-inspect` endpoint.
 
 ## 1.4.5 — 2027-01-01
 

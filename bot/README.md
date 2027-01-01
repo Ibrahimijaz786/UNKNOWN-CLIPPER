@@ -72,6 +72,8 @@ The bot talks to your Unknown Clipper server with a private token. It has alread
 | `/unlink` | Remove your Discord ↔ Unknown Clipper link |
 | `/myjobs` | Your 5 latest jobs with status + progress |
 | `/errors` | Latest clip failures with reason + tip |
+| `/job <job code>` | One job's status, progress and every clip (the code may be shortened when it matches only one job) |
+| `/errorclip <job code>` | Just the failed clips of one job, with the plain-English reason + tip |
 | `/help` | Command list |
 
 **Automatic:** new clip errors → posted to `ADMIN_CHANNEL_ID` within ~60s (embeds include the video, clip, user email, error, why + tip). Website down → alert immediately, reminder every 15 min, recovery message when it's back. The bot's presence line rotates signed-in users / running jobs / your site address.

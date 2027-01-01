@@ -2,7 +2,6 @@
 
 Public pages:  /  /login  /signup          The app:  /app  (signed-in users only)
 Everything under /api, /media and /oauth needs a session, except /api/auth/* and /api/public."""
-import contextlib
 import base64
 import hashlib
 import hmac
@@ -2183,7 +2182,7 @@ def style_video_pick(jid: str):
     """Style previews play this video from now on."""
     _throttle("tplvid:" + ctx.uid(), 20, 600)
     try:
-        cam = templates.pick_sample(jid)
+        templates.pick_sample(jid)   # validates the job exists; the pick itself is unused here
     except KeyError as e:
         raise HTTPException(404, str(e.args[0]))
     except Exception:  # noqa: BLE001
@@ -3507,7 +3506,7 @@ def bot_status(request: Request):
             "clips_making": n.get("clips_making"), "live_now": n.get("live"),
             "videos_total": t.get("videos"), "clips_total": t.get("clips"),
             "ai_provider": s.get("ai_provider"), "ai_model": s.get("ai_model"), "ai_ready": s.get("ai_key"),
-            "disk_free_gb": s.get("free_gb")}
+            "disk_free_gb": s.get("free_gb"), "release": config.RELEASE}
 
 
 @app.get("/api/bot/reports")
@@ -3596,6 +3595,49 @@ def bot_create_job(request: Request, body: dict = Body(...)):
             job = _create_job({"type": "url", "url": one.get("url") or url,
                                "name": one.get("title") or url, "duration": one.get("duration") or 0}, opts_in)
     return {"job": _bot_job_slim(job)}
+
+
+def _bot_job_inspect(job_id: str) -> dict:
+    """One job for the Discord bot (/job, /errorclip): summary plus every clip,
+    with errored clips (and a whole-job error) carrying the same plain-English
+    why/tip as the reports. The code may be shortened when it matches one job."""
+    jid = str(job_id or "").strip()
+    if not jid:
+        raise HTTPException(400, "Paste a job code (the job's ID from Unknown Clipper).")
+    all_jobs = jobs.all_jobs()
+    job = next((j for j in all_jobs if j.get("id") == jid), None)
+    if not job:
+        hits = [j for j in all_jobs if str(j.get("id") or "").startswith(jid)]
+        if len(hits) == 1:
+            job = hits[0]
+        elif len(hits) > 1:
+            raise HTTPException(400, f"That job code matches {len(hits)} jobs \u2014 paste more of it.")
+        else:
+            raise HTTPException(404, "No Unknown Clipper job with that code.")
+    clips = []
+    for c in job.get("clips") or []:
+        item = {"id": c.get("id"), "title": c.get("title") or c.get("hook") or "",
+                "status": c.get("status"), "score": c.get("score")}
+        if c.get("status") == "error":
+            err = c.get("error") or ""
+            why, tip = admins._why_and_tip(err)
+            item.update(error=err, why=why, tip=tip)
+        clips.append(item)
+    out = {"id": job.get("id"), "title": job.get("title") or "", "status": job.get("status"),
+           "stage": job.get("stage"), "progress": round(job.get("progress") or 0, 3),
+           "created": job.get("created"), "clips": clips,
+           "clips_done": sum(1 for c in clips if c["status"] == "done"),
+           "clips_error": sum(1 for c in clips if c["status"] == "error")}
+    if job.get("status") == "error" and job.get("error"):
+        why, tip = admins._why_and_tip(job["error"])
+        out.update(error=job["error"], why=why, tip=tip)
+    return out
+
+
+@app.get("/api/bot/job-inspect")
+def bot_job_inspect(request: Request, job_id: str = ""):
+    _bot_guard(request)
+    return _bot_job_inspect(job_id)
 
 
 @app.get("/api/account/discord")

@@ -89,6 +89,21 @@ class BotHelperTests(unittest.TestCase):
         self.assertEqual(self.bot.health_transition(st, True, 200.0 + 30 * 60), ("up", 30))
         self.assertEqual(self.bot.health_transition(st, True, 5000.0), (None, 0))
 
+    def test_progress_bar(self):
+        self.assertEqual(self.bot._progress_bar(0), "░" * 10 + " 0%")
+        self.assertEqual(self.bot._progress_bar(0.5), "▓" * 5 + "░" * 5 + " 50%")
+        self.assertEqual(self.bot._progress_bar(1), "▓" * 10 + " 100%")
+        self.assertEqual(self.bot._progress_bar(2), "▓" * 10 + " 100%")
+        self.assertEqual(self.bot._progress_bar(None), "░" * 10 + " 0%")
+        self.assertEqual(self.bot._progress_bar("x"), "░" * 10 + " 0%")
+
+    def test_error_clips_filter(self):
+        data = {"clips": [{"id": "c1", "status": "done"}, {"id": "c2", "status": "error"},
+                          {"id": "c3", "status": "rendering"}, "junk", {"id": "c4", "status": "error"}]}
+        self.assertEqual([c["id"] for c in self.bot._error_clips(data)], ["c2", "c4"])
+        self.assertEqual(self.bot._error_clips({}), [])
+        self.assertEqual(self.bot._error_clips({"clips": None}), [])
+
 
 def _fake_bot_source(version="9.9.9", extra=""):
     pad = "# padding line for size\n" * 400

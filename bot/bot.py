@@ -8,6 +8,8 @@ Slash commands:
   /unlink   remove the link
   /myjobs   your Unknown Clipper jobs
   /errors   latest clip errors reported by Unknown Clipper
+  /job      inspect one job by its code: status, progress, clips
+  /errorclip errors in one job's clips, by job code
   /help     this list
 
 Background: posts new clip errors and up/down alerts to ADMIN_CHANNEL_ID (if set),
@@ -33,6 +35,7 @@ import shutil
 import sys
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 # tiny .env loader (panel Variables are the normal way; this is for running locally)
 _env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
@@ -59,7 +62,7 @@ ADMIN_CHANNEL_ID = int(_admin_id) if _admin_id.isdigit() else 0
 GUILD_ID = os.environ.get("GUILD_ID", "").strip()
 GUILD = discord.Object(id=int(GUILD_ID)) if GUILD_ID.isdigit() else None
 
-BOT_VERSION = "1.1.0"
+BOT_VERSION = "1.2.0"
 UPDATE_URL = (os.environ.get("UNKNOWN_CLIPPER_BOT_UPDATE_URL") or
               "https://raw.githubusercontent.com/Ibrahimijaz786/UNKNOWN-CLIPPER/main/bot/bot.py").strip()
 AUTO_UPDATE = (os.environ.get("BOT_AUTO_UPDATE") or "1").strip().lower() not in ("0", "off", "no", "false")
@@ -134,6 +137,23 @@ async def site_ping():
         return False, 0
 
 
+def _progress_bar(p, cells=10):
+    try:
+        frac = max(0.0, min(1.0, float(p or 0)))
+    except (TypeError, ValueError):
+        frac = 0.0
+    full = round(frac * cells)
+    return "▓" * full + "░" * (cells - full) + f" {round(frac * 100)}%"
+
+
+def _error_clips(data):
+    return [c for c in (data.get("clips") or []) if isinstance(c, dict) and c.get("status") == "error"]
+
+
+async def _fetch_job_inspect(job_id):
+    return await api("GET", f"/api/bot/job-inspect?job_id={quote(str(job_id).strip())}", timeout=30)
+
+
 intents = discord.Intents.default()
 client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
@@ -164,7 +184,7 @@ async def cmd_status(interaction: discord.Interaction):
         emb.add_field(name="Jobs", value=f"🏃 running **{num(s.get('jobs_running'))}** · 🕐 waiting **{num(s.get('jobs_waiting'))}** · "
                                          f"🎬 clips rendering **{num(s.get('clips_making'))}** · 🔴 live now **{num(s.get('live_now'))}**", inline=False)
         emb.add_field(name="Server", value=f"AI: {s.get('ai_provider') or '?'} — {trunc(s.get('ai_model'), 60)}"
-                                           f"{' ✅' if s.get('ai_ready') else ' ❌'} · disk free **{num(s.get('disk_free_gb'))} GB**", inline=False)
+                                           f"{' ✅' if s.get('ai_ready') else ' ❌'} · disk free **{num(s.get('disk_free_gb'))} GB** · app v{s.get('release') or '?'}", inline=False)
     except ApiError as e:
         emb.add_field(name="API", value=f"⚠️ status API error: {trunc(e.detail, 150)}", inline=False)
     await interaction.followup.send(embed=emb)
@@ -261,7 +281,7 @@ async def cmd_myjobs(interaction: discord.Interaction):
         when = f" · <t:{int(j['created'])}:R>" if j.get("created") else ""
         emb.add_field(name=trunc(j.get("title") or j.get("id"), 90), inline=False,
                       value=f"{EMOJI.get(j.get('status'), '•')} **{j.get('status')}** · {trunc(j.get('stage'), 70)} · "
-                            f"🎞️ {j.get('clips')} clips{when}")
+                            f"🎞️ {j.get('clips')} clips · {_progress_bar(j.get('progress'))}{when}")
     await interaction.followup.send(embed=emb, ephemeral=True)
 
 
@@ -284,6 +304,65 @@ async def cmd_errors(interaction: discord.Interaction):
     await interaction.followup.send(embed=emb, ephemeral=True)
 
 
+@tree.command(name="job", description="Inspect one Unknown Clipper job by its job code", guild=GUILD)
+@app_commands.describe(job_id="Job code from Unknown Clipper (full ID, or enough characters to be unique)")
+async def cmd_job(interaction: discord.Interaction, job_id: str):
+    await interaction.response.defer(ephemeral=True)
+    try:
+        data = await _fetch_job_inspect(job_id)
+    except ApiError as e:
+        await interaction.followup.send(f"⚠️ Unknown Clipper: {trunc(e.detail, 250)}", ephemeral=True)
+        return
+    clips = data.get("clips") or []
+    when = f" · <t:{int(data['created'])}:R>" if data.get("created") else ""
+    emb = discord.Embed(title=f"🎬 {trunc(data.get('title') or data.get('id') or 'Job', 90)}", color=COL)
+    emb.add_field(name="Job", inline=False, value=(
+        f"{EMOJI.get(data.get('status'), '•')} **{data.get('status')}** · {trunc(data.get('stage'), 80)}\n"
+        f"{_progress_bar(data.get('progress'))} · 🎞️ {num(data.get('clips_done'))}/{len(clips)} clips done"
+        f" · 🔴 {num(data.get('clips_error'))} errors{when}\n"
+        f"Job code: `{data.get('id')}`"))
+    if clips:
+        lines = []
+        for c in clips[:10]:
+            score = f" · {c.get('score')}" if c.get("score") is not None else ""
+            lines.append(f"{EMOJI.get(c.get('status'), '•')} `{c.get('id')}` {trunc(c.get('title') or '', 48)}{score}")
+        if len(clips) > 10:
+            lines.append(f"…and {len(clips) - 10} more (run /errorclip for failures)")
+        emb.add_field(name="Clips", value=trunc("\n".join(lines), 1000), inline=False)
+    if data.get("error"):
+        emb.add_field(name="Job error", value=f"{trunc(data.get('error'), 300)}\n*{trunc(data.get('why') or data.get('tip'), 180)}*", inline=False)
+    await interaction.followup.send(embed=emb, ephemeral=True)
+
+
+@tree.command(name="errorclip", description="Errors in one job's clips, by job code", guild=GUILD)
+@app_commands.describe(job_id="Job code from Unknown Clipper (full ID, or enough characters to be unique)")
+async def cmd_errorclip(interaction: discord.Interaction, job_id: str):
+    await interaction.response.defer(ephemeral=True)
+    try:
+        data = await _fetch_job_inspect(job_id)
+    except ApiError as e:
+        await interaction.followup.send(f"⚠️ Unknown Clipper: {trunc(e.detail, 250)}", ephemeral=True)
+        return
+    errs = _error_clips(data)
+    short = str(data.get("id") or job_id)[:20]
+    if not errs and not data.get("error"):
+        await interaction.followup.send(
+            f"✅ No clip errors in job `{data.get('id')}` ({trunc(data.get('title') or '', 60)} · "
+            f"{num(data.get('clips_done'))} done, {len(data.get('clips') or [])} clips).", ephemeral=True)
+        return
+    emb = discord.Embed(title=f"🔴 Clip errors in job {short}…", color=0xEF4444)
+    if data.get("error"):
+        emb.add_field(name="Whole job failed", inline=False,
+                      value=f"{trunc(data.get('error'), 300)}\n*{trunc(data.get('why') or data.get('tip'), 180)}*")
+    for c in errs[:5]:
+        score = f" · score {c.get('score')}" if c.get("score") is not None else ""
+        emb.add_field(name=trunc(c.get("title") or c.get("id") or "clip", 90), inline=False,
+                      value=f"`{c.get('id')}`{score}\n{trunc(c.get('error'), 220)}\n*{trunc(c.get('why') or c.get('tip'), 180)}*")
+    if len(errs) > 5:
+        emb.add_field(name="More", value=f"…and {len(errs) - 5} more errored clips in this job. Open the job on Unknown Clipper for the full list.", inline=False)
+    await interaction.followup.send(embed=emb, ephemeral=True)
+
+
 @tree.command(name="help", description="What can this bot do?", guild=GUILD)
 async def cmd_help(interaction: discord.Interaction):
     emb = discord.Embed(title="UNKNOWN CLIPPER — commands", color=COL, description=
@@ -294,6 +373,8 @@ async def cmd_help(interaction: discord.Interaction):
                         "**/unlink** — remove the link\n"
                         "**/myjobs** — your latest jobs\n"
                         "**/errors** — latest clip failures (with reason + tip)\n"
+                        "**/job** `<job code>` — one job's status, progress and clips\n"
+                        "**/errorclip** `<job code>` — just the failed clips of one job, with reasons\n"
                         "New errors and up/down events are also auto-posted to the admin channel if one is configured.\n"
                         "**Auto-update:** the bot checks GitHub for a newer bot.py every 30 minutes and restarts itself when one is pushed (disable with BOT_AUTO_UPDATE=0).")
     await interaction.response.send_message(embed=emb, ephemeral=True)
