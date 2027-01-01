@@ -351,10 +351,13 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
     BATCH = 6
     batches = [wins[k:k + BATCH] for k in range(0, len(wins), BATCH)]
 
+    last_ai_error = []
+
     def score_batch(batch):
         try:
             return ask_retry(score_prompt(batch), _SCORE_SCHEMA, "Clips: score windows", 100)
         except Exception as e:  # noqa: BLE001 - one failed batch must not sink the block
+            last_ai_error.append(e)
             log(f"Clips v3.1: a scoring batch failed ({str(e)[:80]}); its windows scored 0.")
             return None
 
@@ -386,6 +389,7 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
         # nothing and quietly keeping 0 clips made jobs look finished at a handful of clips. Fail the
         # part instead: the job's own retry ladder backs off and tries again, keeping finished parts.
         raise RuntimeError("The AI didn't answer while scoring this part of the video (every attempt failed). "
+                           f"Last error: {ai.redact(str(last_ai_error[-1]))[:180] if last_ai_error else 'no detail'}. "
                            "Nothing was skipped silently — try again in a minute, when the AI is back.")
     for w in wins:
         w.update(scored.get(w["id"], {"score": 0, "m_start": w["start"], "m_end": w["end"], "reason": ""}))
@@ -464,12 +468,14 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
                 + (f"\nContext just after (reaction only):\n{after}" if after else ""))
 
     cut_failed = []
+    cut_errors = []
 
     def detail_one(w):
         try:
             out = ask_retry(detail_prompt(w), brain.SCHEMA, "Clips: cut windows", 150)
         except Exception as e:  # noqa: BLE001
             log(f"Clips v3.1: cutting window {w['id']} failed ({str(e)[:80]}).")
+            cut_errors.append(e)
             cut_failed.append(w["id"])
             return []
         got = []
@@ -493,6 +499,7 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
             candidates.extend(got)
     if not candidates and len(cut_failed) >= len(shortlist):
         raise RuntimeError("The AI didn't answer while cutting this part of the video (every attempt failed). "
+                           f"Last error: {ai.redact(str(cut_errors[-1]))[:180] if cut_errors else 'no detail'}. "
                            "Nothing was skipped silently — try again in a minute, when the AI is back.")
 
     # deterministic dedupe before spending the verification call

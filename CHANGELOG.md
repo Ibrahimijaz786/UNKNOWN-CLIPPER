@@ -6,6 +6,9 @@ notes, which are generated from these entries.
 
 ## Unreleased
 
+- Instagram posting: when a public HTTPS address is configured, posts now use the signed public-URL upload (Instagram fetches the file itself) instead of always using the resumable-bytes upload through the proxy, which Instagram rejects with a 400 on some apps.
+- When every AI attempt fails, the job's error now includes the provider's actual last error (rate limit, quota, auth…) instead of a generic message, and AI-outage retries spread over about 30 minutes instead of about 1 minute.
+
 - Long-video jobs download their audio only once: the downloaded audio is kept while the job is unfinished and reused on every retry and restart (it used to be deleted after transcription, so each retry of a big video fetched it again — about 1.3 GB per attempt on a 24-hour stream), and dropped when the job completes.
 
 - What's new pop-up: always shows the current release's cards under the current version (it replayed the oldest unseen backlog — 1.2 cards on a 1.4.4 install); the "update ready" notice now retries after another pop-up closes instead of being swallowed.

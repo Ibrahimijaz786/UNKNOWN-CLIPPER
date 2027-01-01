@@ -2145,7 +2145,8 @@ def _worker(quick_only=False):
                     # back off between tries: 2s, 4s, 8s, 16s, 32s for retries 1..5, without holding a worker;
                     # a YouTube block lasts minutes (refused routes cool down for 10 minutes), so retrying
                     # inside that window fails the same way every time: spread those tries past the pause
-                    delay = (60, 180, 360, 600, 600)[retries - 1] if isinstance(e, media.YouTubeBlocked) else 2 ** retries
+                    ai_down = "didn't answer" in str(e)   # an AI outage lasts minutes too: spread the tries past it, like a YouTube block
+                    delay = (60, 180, 360, 600, 600)[retries - 1] if (isinstance(e, media.YouTubeBlocked) or ai_down) else 2 ** retries
                     job["retries"] = retries
                     job.update(
                         status="queued",

@@ -1057,7 +1057,7 @@ def instagram_upload(acc, path: Path, caption: str, job_id: str = "", proxy=None
     auth = {"Authorization": f"Bearer {token}"}
     uid, IG = acc["user_id"], _ig_host(acc)
     reachable = config.PUBLIC_URL.startswith("https://") and not any(h in config.PUBLIC_URL for h in ("localhost", "127.0.0.1", "[::1]", ".local", ".test"))
-    if reachable and job_id and not proxy:
+    if reachable and job_id:   # Meta fetches the signed public URL itself; no upload proxy needed
         box = _check(httpx.post(f"{IG}/{uid}/media", data={"media_type": "REELS", "video_url": clip_link(job_id, path.name),
                                                            "caption": caption[:2200], "share_to_feed": "true"},
                                 headers=auth, timeout=60), "Starting the Instagram post").json()
