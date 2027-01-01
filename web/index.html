@@ -3251,7 +3251,7 @@ document.addEventListener("keydown", e => {      // the suggestion rows are not 
 /* ---------------------------------------------------------------- What's new
    The updates of this release: a card above the Home heading, the Updates page with all of them, and a pop-up shown
    once per release. Plain and formal. */
-const WN_VER = "1.4.4";               // the same string as config.RELEASE on the server
+const WN_VER = "1.4.5";               // the same string as config.RELEASE on the server
 const WN_TITLE = "Welcome to Unknown Clipper";
 // post: only shown to people who can post from Unknown Clipper yet
 const WN = [
@@ -3287,6 +3287,9 @@ const WN = [
   {ic: "shield", v: "1.4.2", t: "The cookies box refuses page HTML", tag: "New", d: "Pasting or loading something that is not a cookies file \u2014 like page HTML copied by accident \u2014 no longer fills the box or tries to save. It is cleared with a plain explanation, and cookies saved before stay untouched."},
   {ic: "up", v: "1.4.3", t: "Refreshing a page keeps you on it", tag: "New", d: "Refreshing or opening a direct link \u2014 for example Settings \u2192 YouTube cookies \u2014 now lands on that same page instead of bouncing back to Home. The YouTube cookies, MCP access and Auto Schedule settings pages were affected."},
   {ic: "shield", v: "1.4.4", t: "Cookies box: click clears the hint, writing saves itself", tag: "Fixed", d: "In Settings \u2192 YouTube cookies, the grey hint text disappears when you click the box, and writing or pasting your cookies now saves automatically with an honest status. Loading a JSON/TXT file saves at once, and half-finished JSON waits quietly instead of failing."},
+  {ic: "bolt", v: "1.4.5", t: "Instagram posts go out again", tag: "Fixed", d: "Posting to Instagram from a computer now sends the signed public link when a public address is set, instead of an upload Instagram rejects. Posts that failed this way can be retried from the schedule and go out normally."},
+  {ic: "shield", v: "1.4.5", t: "Jobs no longer say the AI is not set up", tag: "Fixed", d: "A job could report that the AI is not set up for the account even with a key saved, because the clip-scoring workers lost the account context. That is fixed. When the AI services do fail, the job now shows the provider's actual error and retries over about half an hour."},
+  {ic: "up", v: "1.4.5", t: "Long videos download their audio once", tag: "Fixed", d: "A long job used to download its audio again on every retry \u2014 over a gigabyte on a day-long video. The audio is now kept while the job is unfinished and reused on each retry, and removed when the job completes."},
 ];
 const wnList = () => WN.filter(x => !x.post || !postSoon());
 const wnNum = v => String(v || "").split(".").map(x => parseInt(x, 10) || 0);

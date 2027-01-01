@@ -314,7 +314,7 @@ OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
 
 # The release people are told about: the What's new pop-up (web/index.html WN_VER is the same string), the bell
 # notice every account gets once, and the "new version" note an open page shows when it is older than this.
-RELEASE = "1.4.4"
+RELEASE = "1.4.5"
 RELEASE_NOTICE = env("UNKNOWN_CLIPPER_RELEASE_NOTICE", "1") == "1"
 
 # https served by Unknown Clipper itself, without a web server in front: both files set, and the site answers on https.

@@ -46,7 +46,10 @@ class WhatsNewTests(unittest.TestCase):
         self.assertTrue(versions, "current version should contribute popup cards")
         self.assertTrue(all(v == self.wn_ver for v in versions),
                         f"popup must only carry {self.wn_ver} cards, got {versions}")
-        self.assertIn("Cookies box: click clears the hint, writing saves itself", titles)
+        self.assertIn("Instagram posts go out again", titles)
+        self.assertIn("Jobs no longer say the AI is not set up", titles)
+        self.assertIn("Long videos download their audio once", titles)
+        self.assertNotIn("Cookies box: click clears the hint, writing saves itself", titles)
 
     def test_update_notice_is_not_swallowed_by_an_open_dialog(self):
         seg = self.html[self.html.index("function checkRelease()"):][:900]
