@@ -37,7 +37,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import ai, roman, virality
+from . import ai, ctx, roman, virality
 
 # ---------------------------------------------------------------- language
 
@@ -364,7 +364,7 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
     # independent batches: score them side by side so one slow answer does not hold up the rest
     if len(batches) > 1:
         with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clipscore") as pool:
-            batch_outs = list(pool.map(score_batch, batches))
+            batch_outs = list(pool.map(ctx.bind(score_batch), batches))   # workers must keep the job's user context (AI keys are per account)
     else:
         batch_outs = [score_batch(b) for b in batches]
     scored_batches = 0
@@ -495,7 +495,7 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
 
     candidates = []
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clipcut") as pool:
-        for got in pool.map(detail_one, shortlist):
+        for got in pool.map(ctx.bind(detail_one), shortlist):
             candidates.extend(got)
     if not candidates and len(cut_failed) >= len(shortlist):
         raise RuntimeError("The AI didn't answer while cutting this part of the video (every attempt failed). "
@@ -546,7 +546,7 @@ def find_clips_openshorts(words, db, duration, title="", uploader="", max_clips=
 
         if len(groups) > 1:   # independent groups: judge them side by side
             with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clipverify") as pool:
-                group_outs = list(pool.map(verify_group, groups))
+                group_outs = list(pool.map(ctx.bind(verify_group), groups))
         else:
             group_outs = [verify_group(g) for g in groups]
         for out in group_outs:

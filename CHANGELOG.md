@@ -6,6 +6,8 @@ notes, which are generated from these entries.
 
 ## Unreleased
 
+- Jobs no longer fail with "The AI is not set up for this account" when the account has a key: the Clips scoring, cutting and verification batches now keep the job's account context on their worker threads (their AI keys are per account).
+
 - Instagram posting: when a public HTTPS address is configured, posts now use the signed public-URL upload (Instagram fetches the file itself) instead of always using the resumable-bytes upload through the proxy, which Instagram rejects with a 400 on some apps.
 - When every AI attempt fails, the job's error now includes the provider's actual last error (rate limit, quota, auth…) instead of a generic message, and AI-outage retries spread over about 30 minutes instead of about 1 minute.
 
