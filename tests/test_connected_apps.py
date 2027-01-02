@@ -73,10 +73,11 @@ class ConnectedAppTests(unittest.TestCase):
         self.assertEqual(result["url"], "https://example.test/oauth")
         self.assertTrue(result["ready"])
 
-    def test_top_update_banner_is_explicitly_admin_only(self):
+    def test_top_update_banner_reaches_every_signed_in_user(self):
         index = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('const upBar = !me?.is_admin ? "" :', index)
-        self.assertIn('data-act="updateadmin"', index)
+        self.assertNotIn('const upBar = !me?.is_admin ? "" :', index)
+        self.assertIn('data-act="updateadmin"', index)   # admins still get the restart link
+        self.assertIn('data-act="uprefresh"', index)     # everyone else gets a plain Refresh
 
     def test_normal_settings_have_connect_but_no_app_admin_controls(self):
         index = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
