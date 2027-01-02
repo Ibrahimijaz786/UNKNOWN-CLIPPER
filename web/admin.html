@@ -288,7 +288,7 @@ function toast(msg, kind = "") {
   $("#toasts").append(t); setTimeout(() => t.remove(), kind === "bad" ? 7000 : 3200);
 }
 
-const S = {tab:"overview", data:null, reports:null, me:null, q:"", filter:"all", sort:"created_at", fb:null, fbStatus:"open", fbFresh:new Set(), tools:null, toolsLoading:false, toolsError:"", toolBusy:false, policy:null, policyLoading:false, policyError:"", policyBusy:false, update:null, updateLoading:false, updateError:"", updateBusy:false, updateTimer:null, updateRestarting:false, apps:null, appsLoading:false, appsError:"", oauthUrls:{}, appBusy:false};
+const S = {tab:"overview", data:null, reports:null, me:null, q:"", filter:"all", sort:"created_at", fb:null, fbStatus:"open", fbFresh:new Set(), tools:null, toolsLoading:false, toolsError:"", toolBusy:false, policy:null, policyLoading:false, policyError:"", policyBusy:false, update:null, updateLoading:false, updateError:"", updateBusy:false, updateTimer:null, updateRestarting:false, apps:null, appsLoading:false, appsError:"", oauthUrls:{}, appBusy:false, dayLimit:null, dayLimitBusy:false};
 const TABS = {overview:["Overview", "home", "Sign-ups, videos and AI use across this Unknown Clipper server."],
               users:["Users", "users", "Every account. Open one to see how much it uses the AI."],
               apps:["Connected apps", "bolt", "Configure the server’s posting apps and test their sign-in URLs."],
@@ -483,7 +483,8 @@ async function loadTools() {
 }
 async function loadPolicy() {
   S.policyLoading = true;
-  try { S.policy = await api("/api/admin/clipping"); S.policyError = ""; }
+  try { S.policy = await api("/api/admin/clipping"); S.policyError = "";
+    try { S.dayLimit = await api("/api/admin/day-limit"); } catch { S.dayLimit = null; } }
   catch (e) { S.policyError = e.message; }
   finally { S.policyLoading = false; if (S.tab === "policy") draw(); }
 }
@@ -511,6 +512,9 @@ function drawPolicy() {
     <div class="split" style="margin-top:12px"><label class="f">Monthly source videos / jobs per non-admin<input id="policy-monthly" type="number" min="0" step="1" value="${esc(p.monthly_limit)}" ${busy ? "disabled" : ""}><span class="help">Every item in a batch counts. Retries and re-renders reuse the existing source slot. Zero means unlimited.</span></label>
     <label class="f">Maximum source duration (minutes)<input id="policy-duration" type="number" min="0" step="1" value="${esc(Math.round((p.max_duration_seconds || 0) / 60))}" ${busy ? "disabled" : ""}><span class="help">Applied after probing as well as when metadata is available. Zero means unlimited; the built-in server safety cap still applies.</span></label></div>
     <div class="row" style="margin-top:16px"><button class="btn primary" data-act="policy-save" ${busy ? "disabled" : ""}>Save policy</button><span class="help">Changes take effect on the next creation attempt.</span></div></div>
+    <div class="card" style="margin-top:12px"><div class="card-head"><div><h2>Daily posting limit</h2><p class="sub">How many posts Auto Schedule may send per day, per connected account. Applying a limit sets it on every account, turns Auto Schedule on for them, and re-times everyone's waiting posts. An account can still change its own limit afterwards on its Schedule page.</p></div></div>
+    <div class="row" style="padding:0 14px 14px"><label class="f" style="margin:0">Posts per day<input id="daylimit-value" type="number" min="1" max="20" step="1" value="${esc((S.dayLimit && S.dayLimit.day_limit) || 10)}" ${S.dayLimitBusy ? "disabled" : ""}></label>
+    <button class="btn primary" data-act="daylimit-apply" ${S.dayLimitBusy ? "disabled" : ""}>Apply to all accounts &amp; re-time waiting posts</button></div></div>
     <div class="card"><div class="card-head"><div><h2>Account access</h2><p class="sub">Choose Admin, Whitelisted, or Not whitelisted for each account. Whitelist is enforced only when the switch above is on. Admins bypass the non-admin monthly and source-duration limits; built-in server safety caps still apply. Monthly usage is for the current calendar month.</p></div></div>
     <div class="scroll access-scroll"><table class="access-table"><thead><tr><th>Account</th><th>Access</th><th class="num">This month</th></tr></thead><tbody>${rows || `<tr><td colspan="3"><div class="empty">No accounts yet.</div></td></tr>`}</tbody></table></div></div>`;
 }
@@ -998,6 +1002,18 @@ document.addEventListener("click", async e => {
         await api("/api/admin/clipping", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(patch)});
         toast("Clipping policy saved", "ok"); await loadPolicy();
       } finally { S.policyBusy = false; if (S.tab === "policy") draw(); }
+      return;
+    }
+    if (a === "daylimit-apply") {
+      const n = Number($("#daylimit-value")?.value);
+      if (!Number.isInteger(n) || n < 1 || n > 20) { toast("Pick a daily limit between 1 and 20.", "bad"); return; }
+      S.dayLimitBusy = true; draw();
+      try {
+        const r = await api("/api/admin/day-limit", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({day_limit: n})});
+        toast(`Daily limit set to ${r.day_limit} a day on ${r.users} account${r.users === 1 ? "" : "s"} — ${r.moved} waiting post${r.moved === 1 ? "" : "s"} re-timed.`, "ok");
+        S.dayLimit = r;
+      } catch (e) { toast(e.message, "bad"); }
+      finally { S.dayLimitBusy = false; if (S.tab === "policy") draw(); }
       return;
     }
     if (a === "tool-toggle" || a === "tool-install" || a === "tool-remove") {

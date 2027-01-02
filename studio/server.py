@@ -3256,6 +3256,24 @@ def admin_server_tool_action(request: Request, body: dict = Body(...)):
         raise HTTPException(e.status, str(e))
 
 
+@app.get("/api/admin/day-limit")
+def admin_day_limit_get(request: Request):
+    _admin(request)
+    return {"day_limit": accounts.day_limit_default()}
+
+
+@app.post("/api/admin/day-limit")
+def admin_day_limit_set(request: Request, body: dict = Body(...)):
+    """The Clipping policy tab's daily-limit control: set the limit on every
+    account (and as the default for new ones), then re-time all waiting posts."""
+    _admin(request)
+    try:
+        limit = int(body.get("day_limit"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Pick a daily limit between 1 and 20.")
+    return accounts.apply_day_limit_everywhere(limit)
+
+
 @app.get("/api/admin/clipping")
 def admin_clipping_get(request: Request):
     """Persistent clipping policy, whitelist and per-account monthly usage."""

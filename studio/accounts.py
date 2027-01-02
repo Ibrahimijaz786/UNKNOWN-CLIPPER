@@ -32,7 +32,7 @@ AUDIENCE_ZONES = {"America/New_York": "US Eastern (New York)", "America/Chicago"
                   "America/Anchorage": "US Alaska", "Pacific/Honolulu": "US Hawaii"}
 SETTING_DEFAULTS = {"discord_webhook": "", "telegram_token": "", "telegram_chat": "", "paused": False,
                     "digest_hour": 8, "last_digest": "", "tour_done": False, "os_seen": False, "rated": False,
-                    "day_limit": 3, "auto_schedule": False, "broll_auto": False, "audience_tz": "America/New_York"}
+                    "day_limit": 10, "auto_schedule": False, "broll_auto": False, "audience_tz": "America/New_York"}
 
 YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
 # Instagram API with Unified Login: the login runs on facebook.com and every Instagram Graph call is served by
@@ -278,7 +278,11 @@ _settings_mem: dict = {}
 def settings() -> dict:
     u = ctx.uid()
     if u not in _settings_mem:
-        _settings_mem[u] = {**SETTING_DEFAULTS, **_read("settings.json", {})}
+        raw = _read("settings.json", {})
+        merged = {**SETTING_DEFAULTS, **raw}
+        if "day_limit" not in raw:      # never chosen here: the admin panel's default applies
+            merged["day_limit"] = day_limit_default()
+        _settings_mem[u] = merged
     s = _settings_mem[u]
     v = s.get("auto_schedule")   # saved as a string ("False"/"True") by older versions: both are truthy, which
     if isinstance(v, str):       # left Auto Schedule stuck on. Read it as the on/off it was meant to be.
@@ -318,6 +322,51 @@ def save_settings(patch: dict) -> dict:
             s[k] = v
         _write("settings.json", s)
         return s
+
+
+_day_limit_mem = None
+
+
+def _day_limit_file() -> Path:
+    return config.DATA_DIR / "day_limit.json"
+
+
+def day_limit_default() -> int:
+    """The daily posting limit a new (or never-changed) account starts with:
+    the admin panel's choice when set, else the built-in default."""
+    global _day_limit_mem
+    if _day_limit_mem is None:
+        n = SETTING_DEFAULTS["day_limit"]
+        try:
+            n = int(json.loads(_day_limit_file().read_text(encoding="utf-8")).get("day_limit", n))
+        except Exception:
+            pass
+        _day_limit_mem = max(1, min(20, n))
+    return _day_limit_mem
+
+
+def set_day_limit_default(limit) -> int:
+    """Store the admin panel's daily limit (1..20) as the default for accounts."""
+    global _day_limit_mem
+    n = max(1, min(20, int(limit)))
+    _day_limit_file().write_text(json.dumps({"day_limit": n}), encoding="utf-8")
+    _day_limit_mem = n
+    return n
+
+
+def apply_day_limit_everywhere(limit, auto_schedule=True) -> dict:
+    """Set the daily posting limit on every account (the admin panel's Apply):
+    stores the new default, writes the limit (and Auto Schedule) to each
+    account, then re-times everyone's waiting posts. Returns the tally."""
+    from . import auth, posting   # deferred: posting imports accounts
+    n = set_day_limit_default(limit)
+    moved = 0
+    ids = auth.user_ids()
+    for uid in ids:
+        with ctx.as_user(uid):
+            save_settings({"day_limit": n, "auto_schedule": bool(auto_schedule)})
+            moved += posting.reschedule_waiting()
+    return {"day_limit": n, "users": len(ids), "moved": moved}
 
 
 def public_settings() -> dict:
