@@ -825,7 +825,7 @@ def status(request: Request):
     me_ = _me(request)
     return {"user": auth.public(me_), "update": updates.latest() if (me_ and getattr(me_, "id", None)) else None, "updater": updates.state() if me_.is_admin and (updates.latest() or updates.auto_on()) else None,
             "updated": updates.updated() if (me_ and getattr(me_, "id", None)) else None, "accounts": config.ACCOUNTS, "disk_full": load.disk_full(), "no_ffmpeg": bool(_tools.missing()), "links": {"repo": config.REPO_URL, "follow": config.FOLLOW_URL}, "ai": usage.brief(), "unread": notices.unread(),
-            "tour": not accounts.settings()["tour_done"], "ask_rating": _ask_rating(), "auto_schedule": accounts.settings().get("auto_schedule", False),
+            "tour": not accounts.settings()["tour_done"], "ask_rating": _ask_rating(), "auto_schedule": accounts.settings().get("auto_schedule", False), "broll_auto": accounts.settings().get("broll_auto", False),
             "audience_tz": accounts.settings().get("audience_tz", "America/New_York"), "audience_zones": accounts.AUDIENCE_ZONES,
             "youtube": accounts.youtube_ready(), "connect": {p: accounts.can_connect(p) and (accounts.app_open(p) or bool(getattr(me_, "is_admin", False))) for p in accounts.PLATFORM_NAMES}, "open": {p: accounts.can_connect(p) and accounts.app_open(p) for p in accounts.PLATFORM_NAMES}, "max_upload_mb": config.MAX_UPLOAD_MB, "upload_part_mb": config.UPLOAD_PART_MB, "max_batch": config.MAX_ACTIVE_JOBS_PER_USER,
             "styles": {k: v["label"] for k, v in render.STYLES.items()}, "layouts": render.LAYOUTS, "speech": _speech_brief(),
@@ -1504,6 +1504,17 @@ def clip_broll_suggest(jid: str, cid: str, body: dict = Body(...)):
     clip["broll"] = broll.merge_suggestions(clip.get("broll") or [], fresh)
     jobs.save(job)
     jobs.write_clip_sidecar(job, clip)
+    if accounts.settings().get("broll_auto"):
+        # The owner's Auto-approve B-roll setting: approve the ideas and, when
+        # something can actually be drawn right away, re-render with them.
+        broll.approve_pending(clip)
+        jobs.save(job)
+        jobs.write_clip_sidecar(job, clip)
+        try:
+            if clip.get("status") == "done" and job.get("status") not in ("queued", "running") and broll.approved_effects(clip):
+                jobs.request_render(jid, cid, {})
+        except Exception:  # noqa: BLE001 - the ideas stay approved; the owner can re-render by hand
+            pass
     return jobs.public(job)
 
 

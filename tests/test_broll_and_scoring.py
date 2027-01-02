@@ -249,5 +249,37 @@ class BrollEndpointTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 400)
 
 
+    def test_approve_pending_only_touches_pending(self):
+        clip = {"broll": [{"id": "a", "status": "pending"}, {"id": "b", "status": "rejected"},
+                          {"id": "c", "status": "pending"}, {"id": "d", "status": "applied"}]}
+        self.assertEqual(broll.approve_pending(clip), 2)
+        self.assertEqual([s["status"] for s in clip["broll"]], ["approved", "rejected", "approved", "applied"])
+
+    def test_broll_auto_defaults_off(self):
+        from studio import accounts
+        self.assertIs(accounts.SETTING_DEFAULTS["broll_auto"], False)
+
+    def test_suggest_auto_approves_and_rerenders_when_setting_on(self):
+        server = self.server
+        renders = []
+        with mock.patch.object(server.accounts, "settings", return_value={"broll_auto": True}), \
+                mock.patch.object(server.jobs, "request_render", lambda jid, cid, body: renders.append((jid, cid, body))):
+            out = self._call(server.clip_broll_suggest, "j1", "c1", {"source": "heuristic"})
+        public_clip = out["clips"][0]
+        self.assertTrue(public_clip["broll"])
+        self.assertTrue(all(s["status"] == "approved" for s in public_clip["broll"]))
+        self.assertEqual(renders, [("j1", "c1", {})])   # drawable ideas -> re-rendered for the owner
+
+    def test_suggest_stays_manual_when_setting_off(self):
+        server = self.server
+        renders = []
+        with mock.patch.object(server.accounts, "settings", return_value={"broll_auto": False}), \
+                mock.patch.object(server.jobs, "request_render", lambda jid, cid, body: renders.append((jid, cid, body))):
+            out = self._call(server.clip_broll_suggest, "j1", "c1", {"source": "heuristic"})
+        self.assertTrue(out["clips"][0]["broll"])
+        self.assertTrue(all(s["status"] == "pending" for s in out["clips"][0]["broll"]))
+        self.assertEqual(renders, [])
+
+
 if __name__ == "__main__":
     unittest.main()

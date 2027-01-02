@@ -326,6 +326,17 @@ def set_status(clip, suggestion_id, status):
     return found
 
 
+def approve_pending(clip):
+    """Approve every pending suggestion (the owner's Auto-approve B-roll
+    setting). Returns how many were approved. Rejected ones stay rejected."""
+    n = 0
+    for s in clip.get("broll") or []:
+        if isinstance(s, dict) and s.get("status") == "pending":
+            s["status"] = "approved"
+            n += 1
+    return n
+
+
 def attach_media(clip, suggestion_id, path):
     """Attach (or clear, with an empty path) the media a B-roll suggestion will show."""
     found = find_suggestion(clip, suggestion_id)

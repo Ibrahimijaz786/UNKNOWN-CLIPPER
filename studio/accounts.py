@@ -32,7 +32,7 @@ AUDIENCE_ZONES = {"America/New_York": "US Eastern (New York)", "America/Chicago"
                   "America/Anchorage": "US Alaska", "Pacific/Honolulu": "US Hawaii"}
 SETTING_DEFAULTS = {"discord_webhook": "", "telegram_token": "", "telegram_chat": "", "paused": False,
                     "digest_hour": 8, "last_digest": "", "tour_done": False, "os_seen": False, "rated": False,
-                    "day_limit": 3, "auto_schedule": False, "audience_tz": "America/New_York"}
+                    "day_limit": 3, "auto_schedule": False, "broll_auto": False, "audience_tz": "America/New_York"}
 
 YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
 # Instagram API with Unified Login: the login runs on facebook.com and every Instagram Graph call is served by
@@ -285,6 +285,11 @@ def settings() -> dict:
         s["auto_schedule"] = v.strip().lower() in ("1", "true", "yes", "on")
     elif not isinstance(v, bool):
         s["auto_schedule"] = bool(v)
+    v = s.get("broll_auto")   # same on/off reading as Auto Schedule above
+    if isinstance(v, str):
+        s["broll_auto"] = v.strip().lower() in ("1", "true", "yes", "on")
+    elif not isinstance(v, bool):
+        s["broll_auto"] = bool(v)
     return dict(s)
 
 
@@ -294,7 +299,7 @@ def save_settings(patch: dict) -> dict:
         for k, v in patch.items():
             if k not in SETTING_DEFAULTS:
                 continue
-            if k in ("paused", "tour_done", "os_seen", "rated", "auto_schedule"):
+            if k in ("paused", "tour_done", "os_seen", "rated", "auto_schedule", "broll_auto"):
                 v = bool(v)
             elif k == "digest_hour":
                 v = max(0, min(23, int(v)))

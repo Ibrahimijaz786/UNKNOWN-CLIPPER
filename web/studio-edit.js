@@ -119,6 +119,13 @@
         })
         .catch(() => { state.loading = false; state.loaded = true; box.innerHTML = `<p class="studio-reason">Transcript timings could not be loaded.</p>`; });
     }
+    if (c.status === "done" && !(Array.isArray(c.broll) && c.broll.length) && !state.brollLoading && !state.brollTried
+        && typeof S !== "undefined" && S.status?.broll_auto) {
+      state.brollLoading = true; state.brollTried = true;   // Auto-approve B-roll is on: fetch ideas once, on open
+      request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/broll`, "POST", {source: "auto"})
+        .then(result => { state.brollLoading = false; updateClip(j, c, result); draw(j, c); })
+        .catch(() => { state.brollLoading = false; draw(j, c); });
+    }
     const viral = Number.isFinite(Number(c.virality_score)) ? Number(c.virality_score) : Number(c.score) || 0;
     const hook = Number.isFinite(Number(c.hook_score)) ? Number(c.hook_score) : viral;
     const pacing = Number.isFinite(Number(c.pacing_score)) ? Number(c.pacing_score) : viral;
@@ -175,7 +182,7 @@
       <p class="studio-reason">${escapeHtml(reason)}</p>
       <div class="studio-edit-head"><b>B-roll &amp; visual storytelling</b><span>${approvedCount} approved</span></div>
       <p class="studio-help">Ideas only: nothing is inserted until you approve it, then re-render. Zooms and transitions need no extra media; attach a picture or short video to a B-roll idea to show it there.</p>
-      ${brollRows ? `<div class="studio-broll">${brollRows}</div>` : `<p class="studio-reason">No suggestions yet.</p>`}
+      ${brollRows ? `<div class="studio-broll">${brollRows}</div>` : `<p class="studio-reason">${state.brollLoading ? "Thinking of B-roll ideas…" : "No suggestions yet."}</p>`}
       <div class="studio-actions">
         <button type="button" class="btn sm ghost" data-studio-act="broll-suggest">Suggest B-roll</button>
         <button type="button" class="btn sm primary" data-studio-act="broll-apply" ${approvedCount ? "" : "disabled"}>Re-render with approved</button>
@@ -258,7 +265,7 @@
         updateClip(j,c,result); if (typeof toast === "function") toast("Virality breakdown updated.", "ok");
       } else if (action === "broll-suggest") {
         const result = await request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/broll`, "POST", {source:"auto"});
-        updateClip(j,c,result); if (typeof toast === "function") toast("B-roll ideas are ready. Nothing is inserted until you approve.", "ok");
+        updateClip(j,c,result); if (typeof toast === "function") toast((typeof S !== "undefined" && S.status?.broll_auto) ? "B-roll ideas ready — auto-approved and re-rendering." : "B-roll ideas are ready. Nothing is inserted until you approve.", "ok"); if (typeof S !== "undefined" && S.status?.broll_auto && typeof tick === "function") tick();
       } else if (action === "broll-apply") {
         const result = await request(`/api/jobs/${encodeURIComponent(j.id)}/clips/${encodeURIComponent(c.id)}/render`, "POST", {});
         updateClip(j,c,result); if (typeof toast === "function") toast("Re-rendering with the approved B-roll…", "ok"); if (typeof tick === "function") tick();

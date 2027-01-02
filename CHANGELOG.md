@@ -12,6 +12,7 @@ notes, which are generated from these entries.
 - Discord bot v1.3.0: the hosted bot's custom build (paginated `/myjobs` and `/errors` with buttons, admin-role-scoped `/errors`) merged with the latest upstream bot (loop hardening, self-update, `/job`, `/errorclip`, progress bars) — customizations kept, and the merged file is now the upstream `bot.py`, so hosted bots auto-update safely from here on.
 - Discord bot v1.3.1: startup hardening for hosted panels — tolerates runners that execute the file without `__file__`, accepts `DISCORD_BOT_TOKEN`/`TOKEN` and `UC_BOT_TOKEN` as alternative panel variable names, and reports a rejected token or a missing privileged intent as a plain error message instead of a traceback.
 - Failed clips now have a Retry button right on their card, so a clip that could not be made can be re-made without opening it first. Update notices now reach every signed-in user (non-admins get a plain Refresh button in place of the Admin → Updates link), the "update ready" pop-up is shown only once per release instead of on every reload, and the admin dashboard Clipping policy menu has its shield icon again.
+- B-roll auto-approve setting (Settings → B-roll): when on, clips get B-roll and zoom ideas automatically — before their first render, when you press Suggest B-roll (now auto-approved and re-rendered for you), or when you open a finished clip — instead of nothing being suggested until you ask. Off (the default), the Studio flow stays manual: you press Suggest B-roll, approve what you like, and re-render.
 
 ## 1.4.5 — 2027-01-01
 

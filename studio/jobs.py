@@ -12,7 +12,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from . import ai, brain, clipping, config, creators, ctx, editing, facecam, fetch_model, games, hashtags, load, media, music, quality, render, roman, safe, templates, transcribe, usage, virality
+from . import ai, brain, broll, clipping, config, creators, ctx, editing, facecam, fetch_model, games, hashtags, load, media, music, quality, render, roman, safe, templates, transcribe, usage, virality
 
 class _FairQueue:
     """Whose video is next. Each person has their own line and the lines take turns, so someone who adds ten
@@ -211,7 +211,7 @@ def _phase_eta(jid, phase, done, total, start_done):
     return f" · ~{_mins((total - done) / (got / (now - t0)))} left"
 
 
-HIDDEN = ("dir", "user", "source_path", "recover", "live_state")
+HIDDEN = ("dir", "user", "source_path", "recover", "live_state", "broll_tried")
 
 
 def public(job) -> dict:
@@ -971,6 +971,21 @@ def _wait_render_room():
 
 def render_one(job, clip, words):
     _wait_render_room()
+    # Auto-approve B-roll setting: before this clip's (re-)render, make and
+    # approve its B-roll ideas once per timeline span, so zooms/emphasis/
+    # transitions are drawn in this very render. A re-trim changes the span
+    # (and drops the old ideas), so fresh ones are made for the new cut.
+    if not clip.get("broll") and clip.get("broll_tried") != [round(_f(clip.get("start")), 2), round(_f(clip.get("end")), 2)]:
+        try:
+            from . import accounts as _accounts
+            if _accounts.settings().get("broll_auto"):
+                clip["broll_tried"] = [round(_f(clip.get("start")), 2), round(_f(clip.get("end")), 2)]
+                fresh = broll.suggest(clip, editing.caption_words(job, clip))
+                if fresh:
+                    clip["broll"] = broll.merge_suggestions(clip.get("broll") or [], fresh)
+                    broll.approve_pending(clip)
+        except Exception:  # noqa: BLE001 - B-roll ideas are a bonus; a render must never fail for them
+            pass
     d = Path(job["dir"])
     score_words = [w for w in words if isinstance(w, dict) and clip["start"] - 1 <= _f(w.get("s")) <= clip["end"] + 1]
     try:

@@ -6310,6 +6310,7 @@ document.addEventListener("change", async e => {
 // The AI service, model and key are set on the AI page itself (next to what the AI has been used for), not here.
 const setTabs = () => [
   ["auto_schedule", "Auto Schedule", "clock", "Let the AI choose the best times to post, up to 3 times a day"],
+  ["broll", "B-roll", "film", "Automatic B-roll ideas and approval for your clips"],
   ...(S.status.accounts === false ? [] : [["profile", "Profile", "user", "Your name, email and how you sign in"],
                                           ["security", "Security", "lock", "Password and signing out"]]),
   ["mcp", "MCP access", "lock", "Tokens for AI clients to manage only your clips"],
@@ -6685,6 +6686,13 @@ async function drawSettings() {
           <button class="btn ghost" data-act="go" data-v="schedule">${ic("chart")}See the schedule</button></div>
         <div class="row" style="margin-top:22px"><button class="btn" data-act="reschedwaiting">${ic("clock")}Re-time waiting posts</button></div>
         <p class="help" style="margin-top:8px">Moves every post that is still waiting onto the times above, three a day from the next free slot. Posts that already went out are left alone.</p></section>`;
+    }
+    if (tab === "broll") {
+      const on = !!S.status.broll_auto;
+      body.innerHTML = `<section class="set-sec"><h2>B-roll ideas</h2>
+        <p class="help">In the Studio, <b>Suggest B-roll</b> proposes zooms, emphasis punch-ins, transitions and B-roll picture/video ideas where the picture should change. With <b>Auto-approve</b> on, Unknown Clipper makes those suggestions for you — before a clip's first render, when you press Suggest B-roll, and when you open a finished clip — approves them all, and re-renders the clip so the zooms and punch-ins are in it. Picture/video ideas stay approved but show nothing until you attach your own media to them in the Studio. Off (the default), nothing is suggested or approved until you press Suggest B-roll and choose yourself.</p>
+        <label class="sw" style="margin-top:16px"><input type="checkbox" id="broll_auto" ${on ? "checked" : ""}>Auto-approve B-roll<span class="sub">Suggest and approve B-roll ideas for you, then re-render</span></label>
+        <div class="note" style="margin-top:16px">${ic(on ? "check" : "film")}<span>${on ? "<b>Auto-approve is on.</b> New clips get B-roll ideas in their first render. Older finished clips get them when you open them, press Suggest B-roll, or Retry them." : "<b>Auto-approve is off.</b> B-roll ideas appear only when you press Suggest B-roll in the Studio, and nothing is drawn until you approve it."}</span></div></section>`;
     }
     if (tab === "speech") {
       const r = await api("/api/speech");
@@ -7159,6 +7167,23 @@ document.addEventListener("change", async e => {
       } else {
         toast(want ? "Auto Schedule is on. The AI picks the times, up to 3 posts a day." : "Auto Schedule is off.", "ok");
         if (S.stab === "auto_schedule" && $("#sform")) return drawSettings();
+        return render();
+      }
+    }
+    catch (err) { t.checked = !want; t.disabled = false; toast(err.message, "bad"); }
+    return;
+  }
+  if (t.id === "broll_auto") {
+    const want = t.checked; t.disabled = true;
+    try {
+      await send("/api/settings", {broll_auto: want}, "PUT");
+      S.status = await api("/api/status");
+      if (!!S.status.broll_auto !== want) {   // the server kept the old setting: say so instead of claiming success
+        t.checked = !want; t.disabled = false;
+        toast("Auto-approve B-roll didn't change. Please try again.", "bad");
+      } else {
+        toast(want ? "Auto-approve B-roll is on. New clips get B-roll ideas automatically." : "Auto-approve B-roll is off. You pick B-roll ideas yourself.", "ok");
+        if (S.stab === "broll" && $("#sform")) return drawSettings();
         return render();
       }
     }
