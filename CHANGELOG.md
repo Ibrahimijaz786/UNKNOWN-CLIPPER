@@ -14,6 +14,7 @@ notes, which are generated from these entries.
 - Failed clips now have a Retry button right on their card, so a clip that could not be made can be re-made without opening it first. Update notices now reach every signed-in user (non-admins get a plain Refresh button in place of the Admin → Updates link), the "update ready" pop-up is shown only once per release instead of on every reload, and the admin dashboard Clipping policy menu has its shield icon again.
 - B-roll auto-approve setting (Settings → B-roll): when on, clips get B-roll and zoom ideas automatically — before their first render, when you press Suggest B-roll (now auto-approved and re-rendered for you), or when you open a finished clip — instead of nothing being suggested until you ask. Off (the default), the Studio flow stays manual: you press Suggest B-roll, approve what you like, and re-render.
 - Admin panel (Clipping policy tab): a Daily posting limit control (1–20 posts per day) — applying it sets the limit and Auto Schedule on every account, makes it the default for new accounts, and re-times everyone's waiting posts. The built-in default is now 10 a day (was 3).
+- **Auto Schedule now honours the daily limit.** The best-hours picker asks the AI for as many well-spread hours as the day's limit (10 by default now) and pads short or bunched answers from an even spread instead of a fixed three a day, so raising the limit in Admin → Clipping policy actually posts more per day.
 
 ## 1.4.5 — 2027-01-01
 

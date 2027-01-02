@@ -189,20 +189,36 @@ def _next_slot_multi(account_ids, gap_min, cap, hours=None, tz=None, exclude=())
 
 POST_HOURS_SCHEMA = {"type": "OBJECT", "properties": {"hours": {"type": "ARRAY", "items": {"type": "INTEGER"}}},
                      "required": ["hours"]}
-# Three posts a day, spread the way a day is: morning, afternoon/evening and night, in the audience's time zone
-# (US Eastern by default). In Pakistan time that is 6 PM, 11 PM and 5 AM. A post the AI places outside this spread
-# is ignored and these three are used instead.
+# The daily limit's slots, spread the way a day is: morning, afternoon and evening/night, in the audience's
+# time zone (US Eastern by default). At the classic three a day this is 8/14/20 ET (6 PM, 11 PM and 5 AM in
+# Pakistan); a bigger limit spreads more slots over the waking day. These are the slots used when the AI is
+# unavailable or answers with too few bunched-together hours.
 DAY_HOURS = (8, 14, 20)
+
+
+def day_hours(n: int) -> list:
+    """`n` post slots spread evenly across the waking day (06:00-22:00) in the audience's time zone."""
+    n = max(1, min(int(n or 3), 24)) or 3
+    if n == 3:
+        return list(DAY_HOURS)
+    if n == 1:
+        return [12]
+    return sorted({round(6 + (22 - 6) * i / (n - 1)) for i in range(n)})
 FALLBACK_HOURS = list(DAY_HOURS)
 MIN_STAGGER_MIN = 15                     # never two posts in the same minute: at least this far apart
 _hours_cache: dict = {}             # one video can make many clips: ask the AI about it once
 
 
-def _ai_hours(job, tz=None):
-    """Ask the AI for the three best hours of the day to post this clip, in the audience's time zone. Cached per
-    video so a video that makes fifty clips does not ask fifty times. Falls back to US-friendly times."""
-    key = str(job.get("id") or "")
-    if key and key in _hours_cache:
+def _ai_hours(job, tz=None, n=3):
+    """Ask the AI for the day's best posting hours for this clip, in the audience's time zone: up to `n` hours
+    (the day's limit), spread across the day. Cached per video so a video that makes fifty clips does not ask
+    fifty times. Falls back to an even spread of US-friendly times."""
+    try:
+        n = max(1, min(int(n or 3), 24))
+    except (TypeError, ValueError):
+        n = 3
+    key = f"{job.get('id') or ''}#{n}"
+    if key in _hours_cache:
         return list(_hours_cache[key])
     tz = tz or _audience_tz()
     zone = getattr(tz, "key", str(tz))
@@ -214,8 +230,9 @@ def _ai_hours(job, tz=None):
         prompt = (f"You schedule short vertical clips for social media (YouTube Shorts, Instagram Reels, TikTok).\n"
                   f"Clip from: {title}\nChannel: {uploader}\n"
                   f"The audience is in the United States, time zone {zone}. "
-                  "Pick the three best hours of the day (0-23, in that time zone) to post it for the most views: "
-                  "one in the morning, one in the afternoon/evening, and one at night, spread across the day. "
+                  f"Pick the {n} best hours of the day (0-23, in that time zone) to post it for the most views: "
+                  "spread them across the waking day, from morning to night, with good hours between them, "
+                  "not bunched together. "
                   "Answer with the hours only, in the 'hours' list.")
         # Best hours are a nicety with good defaults behind them: one short try per model, never a minutes-long
         # retry ladder holding up the request that is scheduling the clip (a busy service took 4 minutes here).
@@ -228,13 +245,21 @@ def _ai_hours(job, tz=None):
                 continue
             if 0 <= h <= 23 and h not in hours:
                 hours.append(h)
-        # Keep three hours spread across the day (morning, afternoon/evening, night). An answer that is missing
-        # hours or bunched into one part of the day is replaced by the default spread.
-        hours = sorted(hours)[:3]
-        if len(hours) < 3 or (max(hours) - min(hours)) < 6:
-            hours = list(FALLBACK_HOURS)
+        # Keep up to `n` hours spread across the day. An answer with too few hours, or bunched into one part of
+        # the day, is topped up from the even spread instead of thrown away wholesale.
+        spread = day_hours(n)
+        hours = sorted(set(hours))[:n]
+        if len(hours) < n or (len(hours) > 1 and (max(hours) - min(hours)) < 6):
+            for h in spread:
+                if len(hours) >= n:
+                    break
+                if h not in hours:
+                    hours.append(h)
+            hours = sorted(hours)[:n]
+        if not hours:
+            hours = spread
     except Exception:  # noqa: BLE001
-        hours = list(FALLBACK_HOURS)
+        hours = day_hours(n)
     if key:
         _hours_cache[key] = hours
     return list(hours)
@@ -262,13 +287,15 @@ def enqueue(job, clip, account_ids, now=False, at=None, day=None, gap_min=None, 
     cap = c["daily_cap"] if cap is None else cap
     at = None if now or at is None else _when(at)
 
-    # Auto Schedule: the AI picks the best hours of the day in the audience's time zone, so the account posts up to
-    # three times a day, spread out, and carries on the next day until every selected clip has gone out.
+    # Auto Schedule: the AI picks the day's best hours for this clip in the audience's time zone, so the
+    # account posts up to the daily limit a day, spread out, and carries on the next day until every clip is out.
     auto_schedule = accounts.settings().get("auto_schedule", False)
     tz = _audience_tz() if auto_schedule else None
-    hours = _ai_hours(job, tz) if auto_schedule and not now and at is None else None
-    if hours:
-        cap = min(cap, int(accounts.settings().get("day_limit", 3)))   # three a day, then the next day
+    if auto_schedule and not now and at is None:
+        cap = min(cap, int(accounts.settings().get("day_limit", 3)))   # the daily limit a day, then the next day
+        hours = _ai_hours(job, tz, cap)
+    else:
+        hours = None
     made = []
     with _lock:
         if day is not None and at is not None:  # added from a day on the calendar: that day's limit counts
@@ -721,7 +748,7 @@ def reschedule_waiting() -> int:
             continue
         c = creators.get(group[0].get("creator")) or creators.DEFAULTS
         cap = min(c["daily_cap"], day_limit) if auto else c["daily_cap"]
-        hours = _ai_hours(job, tz) if auto else None
+        hours = _ai_hours(job, tz, cap) if auto else None
         aids = list(dict.fromkeys(p["account"] for p in group))
         if len(group) > 1 and len(aids) > 1:
             due = _next_slot_multi(aids, c["post_gap_min"], cap, hours, tz, exclude=pending)
@@ -767,7 +794,7 @@ def sync_waiting() -> list:
             continue
         c = creators.get(group[0].get("creator")) or creators.DEFAULTS
         cap = min(c["daily_cap"], day_limit) if auto else c["daily_cap"]
-        hours = _ai_hours(job, tz) if auto else None
+        hours = _ai_hours(job, tz, cap) if auto else None
         aids = list(dict.fromkeys(p["account"] for p in group))
         due = _next_slot_multi(aids, c["post_gap_min"], cap, hours, tz, exclude=pending)
         for p in group:
